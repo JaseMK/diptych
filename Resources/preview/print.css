@@ -87,4 +87,4 @@
   .front-matter { display: none; }
 }
 
-@page { margin: 18mm 16mm; }
+/* Page margins come from the native print setup (single source of truth); no @page margin here. */
