@@ -1,0 +1,121 @@
+/* Diptych preview layout. Theme colours come from vendor/gh-markdown.css (auto light/dark). */
+
+:root { color-scheme: light dark; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: #ffffff;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1117; }
+}
+
+#content.markdown-body {
+  box-sizing: border-box;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 36px 40px 96px;
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+  background: transparent;
+}
+
+@media (max-width: 600px) {
+  #content.markdown-body { padding: 20px 18px 64px; }
+}
+
+/* Breathing room. */
+.markdown-body > :first-child { margin-top: 0 !important; }
+.markdown-body p,
+.markdown-body blockquote,
+.markdown-body ul,
+.markdown-body ol,
+.markdown-body dl,
+.markdown-body table,
+.markdown-body pre,
+.markdown-body details { margin-bottom: 18px; }
+.markdown-body h1 { margin-top: 36px; }
+.markdown-body h2 { margin-top: 32px; }
+
+/* Images fit the column. */
+.markdown-body img {
+  max-width: 100%;
+  height: auto;
+  box-sizing: border-box;
+}
+
+/* Wide tables scroll sideways inside the column. */
+.markdown-body table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Code: hljs themes (loaded per colour scheme) only supply token colours; the box comes from
+   github-markdown-css. */
+.markdown-body pre code.hljs,
+.markdown-body pre code {
+  display: block;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+  font-size: inherit;
+}
+.markdown-body pre { overflow-x: auto; }
+.markdown-body code.hljs { background: transparent; }
+
+/* Heading anchors from markdown-it-anchor: scroll offset so headings are not flush to the edge. */
+.markdown-body :is(h1, h2, h3, h4, h5, h6)[id] { scroll-margin-top: 12px; }
+
+/* Task lists. */
+.markdown-body .task-list-item { list-style-type: none; }
+.markdown-body .task-list-item input[type="checkbox"] {
+  margin: 0 0.4em 0.2em -1.4em;
+  vertical-align: middle;
+}
+
+/* Footnotes. */
+.markdown-body .footnotes {
+  margin-top: 40px;
+  font-size: 0.875em;
+  color: var(--color-fg-muted);
+}
+.markdown-body .footnotes-sep { border: 0; border-top: 1px solid var(--color-border-muted); }
+.markdown-body .footnote-backref { text-decoration: none; margin-left: 0.25em; }
+
+/* Front matter: subtle, collapsed-looking code block. */
+.markdown-body .front-matter {
+  margin-bottom: 24px;
+  opacity: 0.8;
+}
+.markdown-body .front-matter pre {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  border-left: 3px solid var(--color-border-default);
+  border-radius: 6px;
+}
+
+/* details/summary. */
+.markdown-body summary { cursor: pointer; }
+.markdown-body details > summary { margin-bottom: 8px; }
+
+/* Render errors never leave a blank pane. */
+.markdown-body .render-error {
+  border: 1px solid var(--color-danger-emphasis, #cf222e);
+  border-radius: 6px;
+  padding: 12px 16px;
+  color: var(--color-danger-fg, #cf222e);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+::selection { background: color-mix(in srgb, var(--color-accent-fg, #0969da) 25%, transparent); }
