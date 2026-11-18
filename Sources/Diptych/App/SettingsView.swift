@@ -6,6 +6,12 @@ struct SettingsView: View {
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
+    @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
+
+    private var reading: Binding<ReadingSettings> {
+        Binding(get: { Preferences.decodeReadingSettings(readingJSON) },
+                set: { readingJSON = Preferences.encodeReadingSettings($0) })
+    }
 
     var body: some View {
         Form {
@@ -28,6 +34,26 @@ struct SettingsView: View {
 
             Toggle("Sync scrolling between editor and preview", isOn: $syncScrolling)
             Toggle("Check spelling while typing", isOn: $spellChecking)
+
+            Section("Preview") {
+                Picker("Font:", selection: reading.font) {
+                    Text("System").tag(ReadingSettings.Font.system)
+                    Text("Serif").tag(ReadingSettings.Font.serif)
+                    Text("Monospaced").tag(ReadingSettings.Font.mono)
+                }
+                Picker("Width:", selection: reading.width) {
+                    Text("Narrow").tag(ReadingSettings.Width.narrow)
+                    Text("Medium").tag(ReadingSettings.Width.medium)
+                    Text("Wide").tag(ReadingSettings.Width.wide)
+                    Text("Full").tag(ReadingSettings.Width.full)
+                }
+                Picker("Theme:", selection: reading.theme) {
+                    Text("Automatic").tag(ReadingSettings.Theme.auto)
+                    Text("Light").tag(ReadingSettings.Theme.light)
+                    Text("Dark").tag(ReadingSettings.Theme.dark)
+                    Text("Sepia").tag(ReadingSettings.Theme.sepia)
+                }
+            }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)

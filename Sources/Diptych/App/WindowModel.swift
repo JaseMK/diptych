@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 import QuartzCore
+import UniformTypeIdentifiers
 import DiptychCore
 
 @MainActor
@@ -9,6 +10,8 @@ final class WindowModel: ObservableObject {
     let editor = EditorController()
     let preview = PreviewController()
     let sync = PaneSync()
+    let info = DocumentInfo()
+    private let fileWatcher = FileWatcher()
 
     @Published var viewMode: ViewMode = .split
 
@@ -27,8 +30,27 @@ final class WindowModel: ObservableObject {
             self.lastKnownText = newText
             self.textBinding?.wrappedValue = newText
             self.preview.render(newText)
+            self.scheduleDerivedUpdate(newText)
         }
+        editor.onSelectionChange = { [weak self] range in self?.selectionChanged(range) }
+        sync.onPositionChange = { [weak self] position in
+            guard let self else { return }
+            self.lastTopLine = position.line
+            self.info.setTopLine(position.line)
+        }
+        sync.onPreviewRender = { [weak self] in
+            // The first render proves the page is loaded: (re)apply the reading settings so they cannot
+            // be lost if they were set before the page was ready.
+            guard let self, !self.appliedSettingsAfterFirstRender else { return }
+            self.appliedSettingsAfterFirstRender = true
+            self.preview.setReadingSettings(self.readingSettings)
+        }
+        fileWatcher.onChange = { [weak self] in self?.externalFileChanged() }
     }
+
+    private var lastTopLine: Double = 0
+    private var appliedSettingsAfterFirstRender = false
+    private(set) var readingSettings = ReadingSettings.default
 
     private var lastUndoRedoTime: CFTimeInterval = 0
     private var undoObservers: [NSObjectProtocol] = []
@@ -49,9 +71,12 @@ final class WindowModel: ObservableObject {
         DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
         self.fileURL = fileURL
+        editor.documentURL = fileURL
         editor.setText(text.wrappedValue)
         preview.setDocumentURL(fileURL)
         preview.renderNow(text.wrappedValue)
+        scheduleDerivedUpdate(text.wrappedValue, immediate: true)
+        fileWatcher.watch(fileURL)
     }
 
     /// Called when the document text changes from outside the editor (revert, external reload, or an
@@ -64,11 +89,86 @@ final class WindowModel: ObservableObject {
         let fromUndoRedo = CACurrentMediaTime() - lastUndoRedoTime < 1.0
         editor.setText(newText, clearingUndo: !fromUndoRedo)
         preview.renderNow(newText)
+        scheduleDerivedUpdate(newText, immediate: true)
     }
 
     func fileURLChanged(_ url: URL?) {
         fileURL = url
+        editor.documentURL = url
         preview.setDocumentURL(url)
+        fileWatcher.watch(url)
+    }
+
+    // MARK: Outline and status bar
+
+    private var derivedTask: Task<Void, Never>?
+    private var selectionTask: Task<Void, Never>?
+
+    /// Recomputes the outline and word counts off the main thread, after typing settles.
+    private func scheduleDerivedUpdate(_ text: String, immediate: Bool = false) {
+        derivedTask?.cancel()
+        derivedTask = Task { [weak self] in
+            if !immediate { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled else { return }
+            let (entries, stats) = await Task.detached(priority: .userInitiated) {
+                (Outline.entries(in: text), TextStats.compute(text))
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.info.setOutline(entries, topLine: self.lastTopLine)
+            self.info.setStats(stats)
+        }
+    }
+
+    private func selectionChanged(_ range: NSRange) {
+        selectionTask?.cancel()
+        guard range.length > 0 else {
+            selectionTask = nil
+            info.setSelection(nil)
+            return
+        }
+        selectionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+            let selected = self.editor.selectedText
+            guard !selected.isEmpty else { self.info.setSelection(nil); return }
+            let stats = await Task.detached(priority: .userInitiated) { TextStats.compute(selected) }.value
+            guard !Task.isCancelled else { return }
+            self.info.setSelection(stats)
+        }
+    }
+
+    /// Outline click: both panes go to the heading, in every view mode.
+    func jumpToHeading(_ entry: OutlineEntry) {
+        let line = entry.line
+        lastTopLine = Double(line)
+        sync.jump(to: SourcePosition(line: Double(line))) { editor.goToLine(line) }
+    }
+
+    // MARK: External changes
+
+    /// The file changed on disk. `DocumentGroup` does not reload by itself, so revert the document to
+    /// the new contents, but only when nothing would be lost: the document has no unsaved edits and the
+    /// editor has nothing the document does not know about. A missing or unreadable file is ignored.
+    private func externalFileChanged() {
+        guard let url = fileURL, let window = editor.view.window,
+              let document = NSDocumentController.shared.document(for: window),
+              !document.isDocumentEdited,
+              editor.text == (lastKnownText ?? editor.text),
+              let data = try? Data(contentsOf: url) else { return }
+        let decoded = TextDecoding.decode(data)
+        guard decoded.text != lastKnownText else { return }   // our own save, or no real change
+        do {
+            try document.revert(toContentsOf: url, ofType: document.fileType ?? UTType.markdown.identifier)
+        } catch {
+            NSLog("Diptych: could not reload \(url.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: Reading settings
+
+    func applyReadingSettings(_ settings: ReadingSettings) {
+        readingSettings = settings
+        preview.setReadingSettings(settings)
     }
 
     // MARK: Preferences
@@ -136,7 +236,48 @@ final class WindowModel: ObservableObject {
         Exporter.print(preview: preview, window: panelWindow)
     }
 
+    // MARK: Copy as Rich Text
+
+    /// Copies the selection (or the whole document) as HTML and RTF, styled like the export.
+    func copyAsRichText() {
+        let selected = editor.selectedText
+        let markdown = selected.isEmpty ? editor.text : selected
+        let title = fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled"
+        Task { @MainActor [preview] in
+            do {
+                let body = try await preview.exportBodyHTML(for: markdown)
+                let html = ExportStyles.standalonePage(title: title, bodyHTML: body)
+                // The RTF importer has no use for dark-mode or print sheets, and would apply them blindly.
+                let sheets = ExportStyles.bundledStylesheets().filter {
+                    guard let media = $0.media else { return true }
+                    return !media.contains("dark") && !media.contains("print")
+                }
+                let rtfHTML = ExportDocument(title: title, bodyHTML: body, stylesheets: sheets).render()
+                let pasteboard = NSPasteboard.general
+                pasteboard.clearContents()
+                pasteboard.setString(html, forType: .html)
+                // NSAttributedString(html:) must run on the main thread; this task is main-actor isolated.
+                if let data = rtfHTML.data(using: .utf8),
+                   let attributed = NSAttributedString(html: data, options: [
+                       .documentType: NSAttributedString.DocumentType.html,
+                       .characterEncoding: String.Encoding.utf8.rawValue,
+                   ], documentAttributes: nil),
+                   let rtf = try? attributed.data(from: NSRange(location: 0, length: attributed.length),
+                                                  documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf]) {
+                    pasteboard.setData(rtf, forType: .rtf)
+                }
+            } catch {
+                NSSound.beep()
+                NSLog("Diptych: Copy as Rich Text failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
     // MARK: Format
+
+    func insertLink() { editor.insertLink() }
+    func setHeading(level: Int) { editor.setHeading(level: level) }
+    func tidyTable() { editor.tidyTable() }
 
     /// Toggles Markdown emphasis markers (`**` or `*`) around the editor selection.
     func toggleEmphasis(marker: String) {

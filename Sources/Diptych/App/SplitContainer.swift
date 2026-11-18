@@ -8,14 +8,18 @@ struct SplitContainer: NSViewControllerRepresentable {
     let editorView: NSView
     let previewView: NSView
     let mode: ViewMode
+    /// Whether the outline sidebar is shown next to the split view (it narrows the container).
+    var sidebarVisible = false
 
     func makeNSViewController(context: Context) -> DiptychSplitViewController {
         let vc = DiptychSplitViewController(editorView: editorView, previewView: previewView)
+        vc.sidebarVisible = sidebarVisible
         vc.apply(mode: mode, animated: false)
         return vc
     }
 
     func updateNSViewController(_ vc: DiptychSplitViewController, context: Context) {
+        vc.setSidebarVisible(sidebarVisible)
         vc.apply(mode: mode, animated: true)
     }
 }
@@ -112,6 +116,23 @@ final class DiptychSplitViewController: NSSplitViewController {
 
     private var isTransitioning = false
     private var transitionGeneration = 0
+    fileprivate(set) var sidebarVisible = false
+
+    /// The outline sidebar appearing or disappearing resizes this view without the user touching the
+    /// divider: don't record the resulting widths as the ratio, and put the remembered ratio back.
+    func setSidebarVisible(_ visible: Bool) {
+        guard visible != sidebarVisible else { return }
+        sidebarVisible = visible
+        guard restoredRatio else { return }
+        isTransitioning = true
+        transitionGeneration += 1
+        let generation = transitionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self, self.transitionGeneration == generation else { return }
+            if self.appliedMode == .split { self.applySavedRatio() }
+            self.isTransitioning = false
+        }
+    }
 
     private func set(_ item: NSSplitViewItem, collapsed: Bool, animated: Bool) {
         guard item.isCollapsed != collapsed else { return }
