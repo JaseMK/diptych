@@ -1,18 +1,23 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- PHASE 0 MINIMAL — completed by workstream D. __VERSION__ is substituted by scripts/build-app.sh. -->
+<!-- Template: __VERSION__ is substituted by scripts/build-app.sh. -->
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>Diptych</string>
     <key>CFBundleIdentifier</key><string>local.diptych.Diptych</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>Diptych</string>
     <key>CFBundleDisplayName</key><string>Diptych</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleShortVersionString</key><string>__VERSION__</string>
     <key>CFBundleVersion</key><string>__VERSION__</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHumanReadableCopyright</key><string>Copyright © Diptych contributors</string>
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>
@@ -20,6 +25,15 @@
             <key>CFBundleTypeRole</key><string>Editor</string>
             <key>LSHandlerRank</key><string>Default</string>
             <key>LSItemContentTypes</key><array><string>net.daringfireball.markdown</string></array>
+            <key>CFBundleTypeExtensions</key>
+            <array><string>md</string><string>markdown</string><string>mdown</string><string>mkd</string><string>mkdn</string><string>mdwn</string></array>
+            <key>NSDocumentClass</key><string>NSDocument</string>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Plain Text Document</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.plain-text</string></array>
             <key>NSDocumentClass</key><string>NSDocument</string>
         </dict>
     </array>
@@ -33,6 +47,8 @@
             <dict>
                 <key>public.filename-extension</key>
                 <array><string>md</string><string>markdown</string><string>mdown</string><string>mkd</string><string>mkdn</string><string>mdwn</string></array>
+                <key>public.mime-type</key>
+                <array><string>text/markdown</string></array>
             </dict>
         </dict>
     </array>
