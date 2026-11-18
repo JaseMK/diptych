@@ -23,7 +23,7 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     /// The view to place in the split (an NSScrollView containing the text view).
     let view: NSScrollView
 
-    private let textView: EditorTextView
+    let textView: EditorTextView
     private let layoutManager: NSLayoutManager
     private let textContainer: NSTextContainer
     private let storage: NSTextStorage
@@ -109,6 +109,8 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
         tv.setAccessibilityLabel("Markdown editor")
         tv.delegate = self
         tv.lineStateProvider = { [weak self] offset in self?.lineState(at: offset) ?? .normal }
+        tv.documentURLProvider = { [weak self] in self?.documentURL }
+        tv.registerForDraggedTypes(tv.acceptableDragTypes)
         storage.delegate = self
 
         scroll.documentView = tv
@@ -321,7 +323,7 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
 
     private var isLargeDocument: Bool { storage.length > Self.largeDocumentThreshold }
 
-    private func analysis() -> MarkdownAnalysis {
+    func analysis() -> MarkdownAnalysis {
         if let cachedAnalysis { return cachedAnalysis }
         let ns = storage.mutableString
         let n = ns.length
@@ -381,6 +383,10 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     func textDidChange(_ notification: Notification) {
         restyleDirty()
         onTextChange?(textView.string)
+    }
+
+    func textViewDidChangeSelection(_ notification: Notification) {
+        onSelectionChange?(textView.selectedRange())
     }
 
     // MARK: - Styling
