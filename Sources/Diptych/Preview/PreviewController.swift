@@ -1,10 +1,11 @@
-// PHASE 0 STUB — replaced by workstream C. Keep the public surface (PLAN.md §3.5).
 import AppKit
 import WebKit
 import DiptychCore
 
+/// Hosts the preview web view: loads `diptych://app/index.html`, feeds it Markdown, bridges its messages
+/// and enforces the link policy (PLAN.md §3.4).
 @MainActor
-final class PreviewController: NSObject, PreviewScrolling, WKScriptMessageHandler {
+final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate, WKUIDelegate {
     /// Set by WindowModel.
     weak var sync: PaneSyncing?
 
@@ -12,30 +13,93 @@ final class PreviewController: NSObject, PreviewScrolling, WKScriptMessageHandle
     /// The view to place in the split.
     var view: NSView { webView }
 
+    /// File URL of the open document (nil when untitled).
+    private(set) var documentURL: URL?
+    /// The most recent Markdown handed to `render`/`renderNow` (used for export and print).
+    private(set) var currentMarkdown: String?
+
+    private let schemeHandler: DiptychSchemeHandler
+    private let messageProxy: WeakScriptMessageHandler
+
     private var isReady = false
-    private var pendingMarkdown: String?
+    private var hasRendered = false
+    private var readyWaiters: [CheckedContinuation<Void, Never>] = []
+    private var debounceTask: Task<Void, Never>?
+
+    /// Debounce between the last keystroke and the render.
+    static let renderDelay: Duration = .milliseconds(120)
 
     override init() {
-        let config = WKWebViewConfiguration()
-        webView = WKWebView(frame: .zero, configuration: config)
+        schemeHandler = DiptychSchemeHandler()
+        messageProxy = WeakScriptMessageHandler()
+
+        let config = Self.makeConfiguration(schemeHandler: schemeHandler)
+        config.userContentController.add(messageProxy, name: Self.messageHandlerName)
+        #if DEBUG
+        // Debug builds forward page errors and console output to the Xcode/`log` console.
+        let forwarder = """
+        (function () {
+          function send(t) { try { window.webkit.messageHandlers.diptych.postMessage({type: "debug-log", text: String(t)}); } catch (e) {} }
+          window.addEventListener("error", function (e) { send("error: " + e.message + " @" + e.filename + ":" + e.lineno); });
+          window.addEventListener("unhandledrejection", function (e) { send("unhandled rejection: " + e.reason); });
+          window.addEventListener("securitypolicyviolation", function (e) { send("CSP violation: " + e.violatedDirective + " " + e.blockedURI); });
+          ["error", "warn"].forEach(function (k) { var o = console[k]; console[k] = function () { send("console." + k + ": " + Array.from(arguments).join(" ")); o.apply(console, arguments); }; });
+        })();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: forwarder, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        #endif
+
+        webView = PreviewWebView(frame: .zero, configuration: config)
         super.init()
-        // NOTE: the real controller must not retain itself via the content controller (use a weak proxy).
-        config.userContentController.add(self, name: "diptych")
-        if let dir = Bundle.main.url(forResource: "preview", withExtension: nil) {
-            webView.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
+
+        messageProxy.handler = { [weak self] body in self?.handle(messageBody: body) }
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsMagnification = false
+        #if DEBUG
+        webView.isInspectable = true
+        #endif
+        Self.setDrawsBackground(false, on: webView)   // no white flash in dark mode before the first render
+        webView.load(URLRequest(url: SchemeURL.indexURL))
+    }
+
+    isolated deinit {
+        debounceTask?.cancel()
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: Self.messageHandlerName)
+        for waiter in readyWaiters { waiter.resume() }
+    }
+
+    // MARK: - Public surface (PLAN.md §3.5)
+
+    /// The document's file URL (nil when untitled). The folder is derived here and used to resolve
+    /// relative images and links; re-renders if it changed so images that failed to load are retried.
+    func setDocumentURL(_ url: URL?) {
+        documentURL = url
+        let folder = url?.deletingLastPathComponent()
+        guard folder?.standardizedFileURL.path != schemeHandler.documentFolder?.standardizedFileURL.path else { return }
+        schemeHandler.documentFolder = folder
+        if hasRendered, let markdown = currentMarkdown { dispatchRender(markdown) }
+    }
+
+    /// Debounced render, for typing.
+    func render(_ markdown: String) {
+        currentMarkdown = markdown
+        guard isReady else { return }   // delivered when `ready` arrives
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.renderDelay)
+            guard !Task.isCancelled, let self else { return }
+            self.dispatchRender(markdown)
         }
     }
 
-    /// Folder of the open document (nil when untitled). Used to resolve relative images.
-    func setDocumentURL(_ url: URL?) {}
-
-    /// Debounced render, for typing.
-    func render(_ markdown: String) { renderNow(markdown) }
-
     /// Immediate render, for first load and revert.
     func renderNow(_ markdown: String) {
-        guard isReady else { pendingMarkdown = markdown; return }
-        webView.evaluateJavaScript("Diptych.render(\(Self.jsString(markdown)))")
+        currentMarkdown = markdown
+        debounceTask?.cancel()
+        debounceTask = nil
+        guard isReady else { return }
+        dispatchRender(markdown)
     }
 
     /// Zoom the rendered text (1.0 = actual size).
@@ -43,30 +107,159 @@ final class PreviewController: NSObject, PreviewScrolling, WKScriptMessageHandle
 
     func scroll(to position: SourcePosition) {
         guard isReady else { return }
-        webView.evaluateJavaScript("Diptych.scrollToLine(\(position.line))")
+        run("Diptych.scrollToLine(\(JSLiteral.number(position.line)))")
     }
 
     /// Body HTML for export: sanitised, highlighted, original URLs (Diptych.renderForExport).
     func exportBodyHTML(for markdown: String) async throws -> String {
+        await waitUntilReady()
         let result = try await webView.evaluateJavaScript("Diptych.renderForExport(\(Self.jsString(markdown)))")
         return result as? String ?? ""
     }
 
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let msg = PreviewMessage(body: message.body) else { return }
-        switch msg {
-        case .ready:
-            isReady = true
-            if let md = pendingMarkdown { pendingMarkdown = nil; renderNow(md) }
-        case .rendered: sync?.previewDidRender()
-        case .scroll(let pos): sync?.previewDidScroll(to: pos)
+    // MARK: - Rendering
+
+    private func dispatchRender(_ markdown: String) {
+        run("Diptych.render(\(Self.jsString(markdown)))")
+    }
+
+    private func run(_ script: String) {
+        webView.evaluateJavaScript(script) { _, error in
+            #if DEBUG
+            if let error { NSLog("Diptych preview JS error: \(error.localizedDescription)") }
+            #endif
         }
     }
 
+    private func waitUntilReady() async {
+        guard !isReady else { return }
+        await withCheckedContinuation { readyWaiters.append($0) }
+    }
+
     /// Encodes a Swift string as a safe JavaScript string literal.
-    static func jsString(_ s: String) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: [s])
-        let array = String(decoding: data, as: UTF8.self)
-        return String(array.dropFirst().dropLast())
+    static func jsString(_ text: String) -> String { JSLiteral.string(text) }
+
+    // MARK: - Messages from preview.js
+
+    static let messageHandlerName = "diptych"
+
+    fileprivate func handle(messageBody body: Any) {
+        #if DEBUG
+        if let dict = body as? [String: Any], dict["type"] as? String == "debug-log" {
+            NSLog("Diptych preview page: \(dict["text"] ?? "")")
+            return
+        }
+        #endif
+        guard let message = PreviewMessage(body: body) else { return }
+        switch message {
+        case .ready:
+            isReady = true
+            if let markdown = currentMarkdown { dispatchRender(markdown) }
+            let waiters = readyWaiters
+            readyWaiters = []
+            for waiter in waiters { waiter.resume() }
+        case .rendered:
+            if !hasRendered {
+                hasRendered = true
+                Self.setDrawsBackground(true, on: webView)   // the page paints its own (dark-aware) background now
+            }
+            sync?.previewDidRender()
+        case .scroll(let position):
+            sync?.previewDidScroll(to: position)
+        }
+    }
+
+    // MARK: - Navigation policy (PLAN.md §3.4)
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        let isLink = navigationAction.navigationType == .linkActivated
+        let action = LinkPolicy.classify(navigationAction.request.url, isLinkActivation: isLink,
+                                         documentFolder: schemeHandler.documentFolder)
+        switch action {
+        case .allow:
+            return .allow
+        case .openExternally(let url):
+            NSWorkspace.shared.open(url)
+        case .scrollToAnchor(let id):
+            scrollToAnchor(id)
+        case .openDocument(let url):
+            openDocument(at: url)
+        case .cancel:
+            break
+        }
+        return .cancel
+    }
+
+    /// Never create extra web views (target=_blank, window.open); the policy above already routed the URL.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        nil
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // The renderer crashed or was reclaimed: reload the page; `ready` re-renders the latest text.
+        isReady = false
+        hasRendered = false
+        webView.load(URLRequest(url: SchemeURL.indexURL))
+    }
+
+    private func scrollToAnchor(_ id: String) {
+        let literal = Self.jsString(id)
+        run("(function(id){var e=document.getElementById(id)||document.getElementsByName(id)[0];if(e){e.scrollIntoView(true);}})(\(literal))")
+    }
+
+    private func openDocument(at url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            NSSound.beep()
+            return
+        }
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
+            if let error {
+                Task { @MainActor in NSApp.presentError(error) }
+            }
+        }
+    }
+
+    // MARK: - Configuration helpers
+
+    /// A configuration with the `diptych://` scheme registered. Also used by the off-screen export view.
+    static func makeConfiguration(schemeHandler: DiptychSchemeHandler) -> WKWebViewConfiguration {
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(schemeHandler, forURLScheme: SchemeURL.scheme)
+        return config
+    }
+
+    /// Creates a second, independent web view that can serve `diptych://` URLs for the current document.
+    /// Used by the exporter's off-screen fallback. The caller owns the returned handler for as long as
+    /// the web view lives (the configuration retains it too).
+    func makeAuxiliaryWebView(frame: NSRect) -> WKWebView {
+        let handler = DiptychSchemeHandler()
+        handler.documentFolder = schemeHandler.documentFolder
+        return WKWebView(frame: frame, configuration: Self.makeConfiguration(schemeHandler: handler))
+    }
+
+    /// Makes the web view transparent (or opaque again). `drawsBackground` is a long-standing but
+    /// unofficial key, so check it exists before using it.
+    private static func setDrawsBackground(_ draws: Bool, on webView: WKWebView) {
+        if webView.responds(to: NSSelectorFromString("_setDrawsBackground:")) {
+            webView.setValue(draws, forKey: "drawsBackground")
+        }
+        webView.underPageBackgroundColor = draws ? .windowBackgroundColor : .clear
+    }
+}
+
+/// A web view whose context menu has no navigation items (the preview never navigates).
+private final class PreviewWebView: WKWebView {
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+        super.willOpenMenu(menu, with: event)
+        let hidden: Set<String> = [
+            "WKMenuItemIdentifierReload", "WKMenuItemIdentifierGoBack", "WKMenuItemIdentifierGoForward",
+            "WKMenuItemIdentifierOpenLink", "WKMenuItemIdentifierOpenLinkInNewWindow",
+            "WKMenuItemIdentifierDownloadLinkedFile", "WKMenuItemIdentifierDownloadImage",
+            "WKMenuItemIdentifierOpenImageInNewWindow", "WKMenuItemIdentifierOpenFrameInNewWindow",
+        ]
+        for item in menu.items where hidden.contains(item.identifier?.rawValue ?? "") {
+            menu.removeItem(item)
+        }
     }
 }
