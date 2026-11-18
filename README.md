@@ -60,6 +60,7 @@ click **Change All…**.
 | ⌘+ / ⌘− / ⌘0 | Bigger / Smaller / Actual size |
 | ⌘B / ⌘I | Bold / Italic (wraps the selection in `**` / `*`) |
 | ⌘K | Link |
+| Return / ⇧Return | In a list: next item / new line inside the same item. Return on an empty item ends the list |
 | ⌥⌘1 – ⌥⌘6 / ⌥⌘0 | Heading 1–6 / Paragraph |
 | ⌃⌘T | Tidy the table around the cursor |
 | ⌥⇧⌘C | Copy as Rich Text |

@@ -74,6 +74,21 @@ final class EditorTextView: NSTextView {
             return
         }
 
+        // Shift-Return: a line break inside the current item or quote, with no new marker.
+        if let event = NSApp.currentEvent, event.type == .keyDown,
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .shift {
+            insertText(SoftBreak.hardBreak(forLineBeforeCursor: (line as NSString).substring(to: min(cursor, (line as NSString).length))), replacementRange: sel)
+            return
+        }
+
+        // Return on a continuation line of a list item (after Shift-Return): start the next item.
+        if cursor == (line as NSString).length,
+           let item = SoftBreak.owningItem(ofContinuation: line, previousLines: linesAbove(lineStart: start)),
+           case .insert(let text) = ListContinuation.action(forLine: item, cursor: item.utf16.count) {
+            insertText(text, replacementRange: sel)
+            return
+        }
+
         switch ListContinuation.action(forLine: line, cursor: cursor) {
         case .none:
             super.insertNewline(sender)
@@ -85,6 +100,20 @@ final class EditorTextView: NSTextView {
                            selection: NSRange(location: start + replacement.utf16.count, length: 0)))
             breakUndoCoalescing()
         }
+    }
+
+    /// Up to 50 lines above the line starting at `lineStart`, nearest first.
+    private func linesAbove(lineStart: Int) -> [String] {
+        let ns = string as NSString
+        var result: [String] = []
+        var end = lineStart
+        while end > 0, result.count < 50 {
+            var s = 0, e = 0, ce = 0
+            ns.getLineStart(&s, end: &e, contentsEnd: &ce, for: NSRange(location: end - 1, length: 0))
+            result.append(ns.substring(with: NSRange(location: s, length: ce - s)))
+            end = s
+        }
+        return result
     }
 
     // MARK: Tab

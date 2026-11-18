@@ -26,6 +26,33 @@ import Testing
     #expect(ListContinuation.action(forLine: "> - item", cursor: 8) == .insert("\n> - "))
 }
 
+@Test func shiftReturnBreaksLineInsideItem() {
+    #expect(SoftBreak.insertion(forLine: "- item") == "\n  ")
+    #expect(SoftBreak.insertion(forLine: "    - nested") == "\n      ")
+    #expect(SoftBreak.insertion(forLine: "10. ten") == "\n    ")
+    #expect(SoftBreak.insertion(forLine: "- [ ] task") == "\n  ")
+    #expect(SoftBreak.insertion(forLine: "> - quoted") == "\n>   ")
+    #expect(SoftBreak.insertion(forLine: "> quote") == "\n> ")
+    #expect(SoftBreak.insertion(forLine: "  plain") == "\n  ")
+    #expect(SoftBreak.insertion(forLine: "plain") == "\n")
+}
+
+@Test func shiftReturnAddsHardBreak() {
+    #expect(SoftBreak.hardBreak(forLineBeforeCursor: "- item") == "\\\n  ")
+    #expect(SoftBreak.hardBreak(forLineBeforeCursor: "- item\\") == "\n  ")
+    #expect(SoftBreak.hardBreak(forLineBeforeCursor: "- ") == "\n  ")
+    #expect(SoftBreak.hardBreak(forLineBeforeCursor: "plain text") == "\\\n")
+    #expect(SoftBreak.hardBreak(forLineBeforeCursor: "") == "\n")
+}
+
+@Test func continuationLineFindsItsItem() {
+    #expect(SoftBreak.owningItem(ofContinuation: "  second line", previousLines: ["- first\\"]) == "- first\\")
+    #expect(SoftBreak.owningItem(ofContinuation: "   more", previousLines: ["   line two", "3. three"]) == "3. three")
+    #expect(SoftBreak.owningItem(ofContinuation: "  text", previousLines: ["", "- item"]) == nil)
+    #expect(SoftBreak.owningItem(ofContinuation: "  code", previousLines: ["paragraph"]) == nil)
+    #expect(SoftBreak.owningItem(ofContinuation: "- own marker", previousLines: ["- item"]) == nil)
+}
+
 @Test func returnOnEmptyItemEndsList() {
     // Top level: the list ends with a blank line after it.
     #expect(ListContinuation.action(forLine: "- ", cursor: 2) == .endList(length: 2, replacement: "\n"))

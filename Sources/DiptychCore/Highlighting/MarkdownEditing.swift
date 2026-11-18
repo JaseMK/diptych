@@ -127,6 +127,79 @@ public enum ListContinuation {
     }
 }
 
+/// Pure logic for Shift-Return: a new line *inside* the current list item or quote, with no new marker.
+public enum SoftBreak {
+    /// The text to insert (a newline plus the continuation indent) for a line break at the end of
+    /// `line`'s prefix. In a list item the new line is indented to the item's text, so it stays part
+    /// of the item; in a block quote the quote markers are repeated; elsewhere the indentation is kept.
+    /// The full Shift-Return insertion: a hard line break (`\\` at the end of the line, so the preview
+    /// shows a new line rather than a space) plus the continuation indent. No `\\` is added when the
+    /// text before the cursor is empty or already ends in a hard break.
+    public static func hardBreak(forLineBeforeCursor line: String) -> String {
+        let column = insertion(forLine: line).utf16.count - 1   // where the line's text starts
+        let units = Array(line.utf16)
+        let text = column < units.count ? String(decoding: units[column...], as: UTF16.self) : ""
+        let hasContent = !text.trimmingCharacters(in: .whitespaces).isEmpty
+        let alreadyBroken = line.hasSuffix("\\") || line.hasSuffix("  ")
+        return (hasContent && !alreadyBroken ? "\\" : "") + insertion(forLine: line)
+    }
+
+    /// For a continuation line inside a list item (indented to the item's text, with no marker of its
+    /// own), the item line it belongs to. `previousLines` are the lines above, nearest first; the
+    /// search stops at a blank line. nil when the line is not such a continuation.
+    public static func owningItem(ofContinuation line: String, previousLines: [String]) -> String? {
+        let indent = line.prefix { $0 == " " }.count
+        guard indent > 0, !line.trimmingCharacters(in: .whitespaces).isEmpty,
+              insertion(forLine: line) == "\n" + String(repeating: " ", count: indent) else { return nil }
+        for previous in previousLines {
+            if previous.trimmingCharacters(in: .whitespaces).isEmpty { return nil }
+            let column = insertion(forLine: previous).utf16.count - 1
+            let ownIndent = previous.prefix { $0 == " " }.count
+            if column == indent && ownIndent < indent { return previous }   // the item (it has a marker)
+            if ownIndent != indent { return nil }                           // something else: give up
+        }
+        return nil
+    }
+
+    public static func insertion(forLine line: String) -> String {
+        let u = Array(line.utf16)
+        let n = u.count
+        func isWS(_ c: UInt16) -> Bool { c == 0x20 || c == 0x09 }
+        var p = 0
+        while p < n, isWS(u[p]) { p += 1 }
+        // Quote markers.
+        var quoteEnd = p
+        while quoteEnd < n, u[quoteEnd] == 0x3E {
+            quoteEnd += 1
+            if quoteEnd < n, u[quoteEnd] == 0x20 { quoteEnd += 1 }
+            var q = quoteEnd
+            while q < n, isWS(u[q]) { q += 1 }
+            if q < n, u[q] == 0x3E { quoteEnd = q }
+        }
+        p = quoteEnd
+        while p < n, isWS(u[p]) { p += 1 }
+        let afterQuoteWS = p
+        // List marker.
+        var markerEnd: Int?
+        if p < n {
+            let c = u[p]
+            if (c == 0x2D || c == 0x2B || c == 0x2A), p + 1 == n || isWS(u[p + 1]) {
+                markerEnd = p + 1
+            } else if c >= 0x30 && c <= 0x39 {
+                var q = p
+                while q < n, u[q] >= 0x30, u[q] <= 0x39 { q += 1 }
+                if q - p <= 9, q < n, u[q] == 0x2E || u[q] == 0x29, q + 1 == n || isWS(u[q + 1]) { markerEnd = q + 1 }
+            }
+        }
+        let prefix = String(decoding: u[0..<afterQuoteWS], as: UTF16.self)
+        guard let markerEnd else { return "\n" + prefix }
+        var contentStart = markerEnd
+        while contentStart < n, isWS(u[contentStart]) { contentStart += 1 }
+        if contentStart == markerEnd { contentStart += 1 }   // "-" alone: content would start after one space
+        return "\n" + prefix + String(repeating: " ", count: contentStart - afterQuoteWS)
+    }
+}
+
 /// Pure logic for wrapping the selection in `*` / `**` and unwrapping it again.
 public enum EmphasisToggle {
     /// - Parameters:
