@@ -27,9 +27,13 @@ import Testing
 }
 
 @Test func returnOnEmptyItemEndsList() {
-    #expect(ListContinuation.action(forLine: "- ", cursor: 2) == .endList(length: 2, replacement: ""))
-    #expect(ListContinuation.action(forLine: "  3. ", cursor: 5) == .endList(length: 5, replacement: ""))
-    #expect(ListContinuation.action(forLine: "- [ ] ", cursor: 6) == .endList(length: 6, replacement: ""))
+    // Top level: the list ends with a blank line after it.
+    #expect(ListContinuation.action(forLine: "- ", cursor: 2) == .endList(length: 2, replacement: "\n"))
+    #expect(ListContinuation.action(forLine: "- [ ] ", cursor: 6) == .endList(length: 6, replacement: "\n"))
+    // Nested: the empty item moves out one level.
+    #expect(ListContinuation.action(forLine: "  3. ", cursor: 5) == .endList(length: 5, replacement: "3. "))
+    #expect(ListContinuation.action(forLine: "        - ", cursor: 10) == .endList(length: 10, replacement: "    - "))
+    #expect(ListContinuation.action(forLine: "\t- [ ] ", cursor: 7) == .endList(length: 7, replacement: "- [ ] "))
     #expect(ListContinuation.action(forLine: "> ", cursor: 2) == .endList(length: 2, replacement: ""))
     #expect(ListContinuation.action(forLine: "> - ", cursor: 4) == .endList(length: 4, replacement: "> "))
 }

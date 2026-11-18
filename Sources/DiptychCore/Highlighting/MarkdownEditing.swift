@@ -91,9 +91,19 @@ public enum ListContinuation {
             }
             let rest = u[contentStart..<n]
             if rest.allSatisfy(isWS) {
-                // Empty item: end the list, keeping any quote prefix.
-                let keep = quoteEnd > indentEnd ? quoteText : ""
-                return .endList(length: n, replacement: keep)
+                // Empty item inside a block quote: end the list, keeping the quote prefix.
+                if quoteEnd > indentEnd { return .endList(length: n, replacement: quoteText) }
+                // Empty nested item: move it out one level instead of ending the whole list.
+                if indentEnd > 0 {
+                    var remove = 0
+                    if u[0] == 0x09 { remove = 1 } else {
+                        while remove < 4, remove < indentEnd, u[remove] == 0x20 { remove += 1 }
+                    }
+                    return .endList(length: n, replacement: String(decoding: u[remove..<n], as: UTF16.self))
+                }
+                // Empty top-level item: end the list and leave a blank line, so the next paragraph is not
+                // swallowed into the last item (a following line would otherwise be a lazy continuation).
+                return .endList(length: n, replacement: "\n")
             }
             guard cursor >= q else { return .none }
             var prefix = String(decoding: u[0..<afterQuoteWS], as: UTF16.self)
