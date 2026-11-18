@@ -163,9 +163,9 @@ test("sanitiser hook is applied to rendered output", () => {
   assert.doesNotMatch(out, /<script/);
 });
 
-test("front matter becomes a subtle block and keeps later line numbers", () => {
+test("front matter becomes a block and keeps later line numbers", () => {
   const html = body("---\ntitle: Hi\ntags: [a]\n---\n\n# Heading\n");
-  assert.match(html, /<div class="front-matter" data-line-start="0" data-line-end="4">/);
+  assert.match(html, /<div class="front-matter front-matter-parsed" data-line-start="0" data-line-end="4">/);
   assert.match(html, /<h1[^>]*data-line-start="5" data-line-end="6"/);
   assert.doesNotMatch(html, /<hr/);
   // A leading thematic break that is not YAML stays a thematic break.

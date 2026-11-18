@@ -16,7 +16,7 @@ body {
 
 #content.markdown-body {
   box-sizing: border-box;
-  max-width: 860px;
+  max-width: var(--dt-content-width, 860px);
   margin: 0 auto;
   padding: 36px 40px 96px;
   min-height: 100vh;
@@ -93,7 +93,110 @@ body {
 /* Front matter: subtle, collapsed-looking code block. */
 .markdown-body .front-matter {
   margin-bottom: 24px;
-  opacity: 0.8;
+  overflow-x: auto;
+}
+.markdown-body .front-matter:not(.front-matter-parsed) { opacity: 0.8; }
+.markdown-body .front-matter-table {
+  display: table;
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+  font-size: 0.875em;
+}
+.markdown-body .front-matter-table th[scope="row"] {
+  text-align: left;
+  white-space: nowrap;
+  color: var(--color-fg-muted);
+  font-weight: 600;
+  background: var(--color-canvas-subtle);
+}
+.markdown-body .front-matter-table tr { background: transparent; }
+.markdown-body .front-matter-table th,
+.markdown-body .front-matter-table td { vertical-align: top; }
+.markdown-body .front-matter-table .fm-nested { margin: 0; font-size: 1em; }
+.markdown-body .fm-tag {
+  display: inline-block;
+  margin: 0 4px 2px 0;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-neutral-muted);
+  font-size: 0.92em;
+}
+
+/* Callouts (> [!NOTE] ...): GitHub's colours and icons. */
+.markdown-body blockquote.callout {
+  --callout-color: #0969da;
+  padding: 0.5em 1em;
+  color: inherit;
+  border-left: 0.25em solid var(--callout-color);
+}
+.markdown-body blockquote.callout > :first-child { margin-top: 0; }
+.markdown-body blockquote.callout > :last-child { margin-bottom: 0; }
+.markdown-body blockquote.callout .callout-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin: 0 0 8px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--callout-color);
+}
+.markdown-body blockquote.callout .callout-icon { flex: none; fill: currentColor; }
+.markdown-body blockquote.callout-note { --callout-color: #0969da; }
+.markdown-body blockquote.callout-tip { --callout-color: #1a7f37; }
+.markdown-body blockquote.callout-important { --callout-color: #8250df; }
+.markdown-body blockquote.callout-warning { --callout-color: #9a6700; }
+.markdown-body blockquote.callout-caution { --callout-color: #d1242f; }
+@media screen and (prefers-color-scheme: dark) {
+  .markdown-body blockquote.callout-note { --callout-color: #4493f8; }
+  .markdown-body blockquote.callout-tip { --callout-color: #3fb950; }
+  .markdown-body blockquote.callout-important { --callout-color: #ab7df8; }
+  .markdown-body blockquote.callout-warning { --callout-color: #d29922; }
+  .markdown-body blockquote.callout-caution { --callout-color: #f85149; }
+}
+
+/* Maths. KaTeX's own CSS (vendor/katex) styles the live preview; exports carry MathML only, so
+   the rules below keep that readable on its own. */
+.markdown-body .math-block { margin: 0 0 18px; overflow-x: auto; overflow-y: hidden; text-align: center; }
+.markdown-body .math-block .katex-display { margin: 0; }
+.markdown-body .math-block .eqno { margin-left: 1em; color: var(--color-fg-muted); }
+.markdown-body .katex-display { display: block; margin: 1em 0; text-align: center; }
+.markdown-body math { font-size: 1.1em; }
+.markdown-body math[display="block"] { display: block math; margin: 1em 0; }
+.markdown-body .katex { font-size: 1.1em; }
+
+/* Mermaid diagrams. */
+.markdown-body .mermaid-block {
+  margin: 0 0 18px;
+  overflow-x: auto;
+  text-align: center;
+}
+.markdown-body .mermaid-block > svg { max-width: 100%; height: auto; }
+.markdown-body .mermaid-block.mermaid-pending pre { opacity: 0.55; text-align: left; }
+.markdown-body .mermaid-block .mermaid-source { text-align: left; }
+.markdown-body .mermaid-error {
+  text-align: left;
+  border: 1px solid var(--color-danger-emphasis, #cf222e);
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: var(--color-danger-fg, #cf222e);
+  font-size: 13px;
+}
+.markdown-body .mermaid-error pre {
+  margin: 6px 0 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+/* Exported diagrams are drawn for a light page: keep them readable when the reader is in dark mode. */
+@media screen and (prefers-color-scheme: dark) {
+  .markdown-body .mermaid-block.mermaid-static:not(.mermaid-failed) {
+    background: #fff;
+    border-radius: 6px;
+    padding: 12px;
+  }
 }
 .markdown-body .front-matter pre {
   margin: 0;
@@ -119,3 +222,51 @@ body {
 }
 
 ::selection { background: color-mix(in srgb, var(--color-accent-fg, #0969da) 25%, transparent); }
+
+/* ------------------------------------------------------------------------------------------------
+   Reading settings (Diptych.setReadingSettings sets data-font / data-width / data-theme on <html>).
+   Screen only: export and print always use the defaults. Light and dark come from the web view's
+   appearance; sepia is a warm light theme.
+   ------------------------------------------------------------------------------------------------ */
+@media screen {
+  html[data-width="narrow"] { --dt-content-width: 680px; }
+  html[data-width="medium"] { --dt-content-width: 860px; }
+  html[data-width="wide"] { --dt-content-width: 1100px; }
+  html[data-width="full"] { --dt-content-width: none; }
+
+  html[data-font="serif"] #content.markdown-body {
+    font-family: "New York", ui-serif, "Iowan Old Style", Palatino, Georgia, "Times New Roman", serif;
+    font-size: 17px;
+  }
+  html[data-font="mono"] #content.markdown-body {
+    font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 14.5px;
+    line-height: 1.7;
+  }
+
+  html[data-theme="sepia"] { color-scheme: light; }
+  html[data-theme="sepia"] body { background: #f4ecd8; }
+  html[data-theme="sepia"] .markdown-body {
+    color-scheme: light;
+    --color-fg-default: #433422;
+    --color-fg-muted: #7a6a53;
+    --color-fg-subtle: #8a7a63;
+    --color-canvas-default: #f4ecd8;
+    --color-canvas-subtle: #ebe0c6;
+    --color-border-default: #d4c5a5;
+    --color-border-muted: #e0d3b6;
+    --color-neutral-muted: rgba(120, 98, 60, 0.15);
+    --color-accent-fg: #8a4b12;
+    --color-accent-emphasis: #8a4b12;
+    --color-attention-subtle: #f3e3b3;
+    color: var(--color-fg-default);
+  }
+  html[data-theme="sepia"] .markdown-body table tr { background-color: transparent; border-top-color: var(--color-border-muted); }
+  html[data-theme="sepia"] .markdown-body table tr:nth-child(2n) { background-color: var(--color-canvas-subtle); }
+  html[data-theme="sepia"] .markdown-body table :is(th, td) { border-color: var(--color-border-default); }
+  html[data-theme="sepia"] .markdown-body blockquote.callout-note { --callout-color: #1f5f9a; }
+  html[data-theme="sepia"] .markdown-body blockquote.callout-tip { --callout-color: #3a7a2e; }
+  html[data-theme="sepia"] .markdown-body blockquote.callout-important { --callout-color: #7545b0; }
+  html[data-theme="sepia"] .markdown-body blockquote.callout-warning { --callout-color: #8a5a00; }
+  html[data-theme="sepia"] .markdown-body blockquote.callout-caution { --callout-color: #b3261e; }
+}

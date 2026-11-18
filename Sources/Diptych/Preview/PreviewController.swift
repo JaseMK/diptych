@@ -21,8 +21,10 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     private let schemeHandler: DiptychSchemeHandler
     private let messageProxy: WeakScriptMessageHandler
 
-    private var isReady = false
+    private(set) var isReady = false
     private var hasRendered = false
+    /// Reading settings (font, width, theme); re-applied whenever the page reports `ready`.
+    var readingSettings = ReadingSettings.default
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var debounceTask: Task<Void, Never>?
 
@@ -110,7 +112,9 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         run("Diptych.scrollToLine(\(JSLiteral.number(position.line)))")
     }
 
-    /// Body HTML for export: sanitised, highlighted, original URLs (Diptych.renderForExport).
+    /// Body HTML for export: sanitised, highlighted, original URLs (Diptych.renderForExport). Self-contained:
+    /// Mermaid diagrams are inline SVG and maths is MathML. The page function may return a Promise (diagrams
+    /// render asynchronously); `callAsyncJavaScript` awaits it.
     func exportBodyHTML(for markdown: String) async throws -> String {
         guard await waitUntilReady(timeout: .seconds(10)) else { throw CocoaError(.featureUnsupported) }
         // Arguments are passed natively (no JS literal to build and parse): much cheaper for big documents.
@@ -172,6 +176,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         switch message {
         case .ready:
             isReady = true
+            applyReadingSettings()
             if let markdown = currentMarkdown { dispatchRender(markdown) }
             let waiters = readyWaiters
             readyWaiters = []

@@ -85,6 +85,7 @@ public struct ExportDocument: Equatable, Sendable {
     /// - `*markdown*` (e.g. `gh-markdown.css`) comes first, unconditionally;
     /// - other vendor CSS (syntax-highlight themes) follows; a theme with `dark` in its name only
     ///   applies on screen in dark mode, and one with `light` only in light mode, so the two never fight;
+    /// - `vendor/katex/` CSS is left out (live preview only; exports use MathML);
     /// - the app's own CSS (`preview.css`, …) comes next;
     /// - `*print*` CSS comes last and is scoped to `media="print"`.
     ///
@@ -96,6 +97,8 @@ public struct ExportDocument: Equatable, Sendable {
         for file in files {
             let lower = file.name.lowercased()
             guard lower.hasSuffix(".css") else { continue }
+            // KaTeX's stylesheet and fonts serve the live preview only; exports carry MathML.
+            if lower.hasPrefix("vendor/katex/") { continue }
             let base = (lower as NSString).lastPathComponent
             let isVendor = lower.hasPrefix("vendor/")
 
