@@ -1,0 +1,612 @@
+# Diptych — Development Plan
+
+A small, native macOS app for reading and lightly editing single Markdown files.
+Raw Markdown on the left, rendered preview on the right. No vaults, no workspaces:
+double-click a `.md` file and it opens.
+
+---
+
+## 1. Goals and scope
+
+### Version 1 includes
+| Area | What it does |
+|---|---|
+| **Open single files** | Double-click any `.md` / `.markdown` file in Finder, use File ▸ Open, or drag a file onto the Dock icon. One window per file. |
+| **Two-pane editing** | Plain-text editor on the left, live-rendered preview on the right, with a draggable divider. |
+| **Document handling** | Save, Save As, autosave, Revert, Recent Documents, the unsaved-changes dot, and the title-bar proxy icon. All of these come from the macOS document system. |
+| **View modes** | Editor only (⌘1), Split (⌘2), Preview only (⌘3). Shown as a segmented control in the toolbar and in the View menu. |
+| **Scroll sync** | The preview follows the editor and the editor follows the preview. It can be turned off under View ▸ Sync Scrolling. |
+| **Syntax colouring** | Markdown syntax is coloured in the editor, and fenced code blocks are syntax-highlighted in the preview. |
+| **Export** | File ▸ Export as HTML… (a standalone file with styles inlined), File ▸ Export as PDF… (paginated), and File ▸ Print… (⌘P). |
+| **GitHub-flavoured rendering** | Tables, task lists, strikethrough, footnotes, autolinks, heading anchors, inline HTML (sanitised), and relative images next to the file. |
+| **Light and dark mode** | The app follows the system appearance, in both panes. |
+| **Settings (⌘,)** | Default view mode when opening a file, editor font size, sync scrolling on/off, and spell-check on/off. |
+
+### Out of scope for version 1 (candidates for version 2)
+Tabs, a file-browser sidebar, Mermaid diagrams, KaTeX maths, WYSIWYG editing, outline/TOC
+sidebar, custom preview themes, iCloud, a universal (Intel) build, notarised distribution.
+
+### Platform and constraints
+- **Target:** macOS 15 Sequoia or later, Apple Silicon (arm64) only.
+- **Toolchain:** Command Line Tools only. Full Xcode is not installed, so the build uses Swift Package Manager plus a
+  bundling script, not an `.xcodeproj`.
+- **Signing:** ad-hoc (`codesign -s -`). This is fine for personal use. If the app is shared, other Macs will
+  show a Gatekeeper warning on first open.
+- **No runtime network access is needed.** All rendering libraries are bundled into the app.
+
+### Toolchain check (done 2026-11-18)
+A throwaway spike confirmed on this Mac (Swift 6.4, macOS 27 SDK, arm64):
+- `swift build -c release` builds a SwiftUI `DocumentGroup` app that uses WebKit.
+- `swift test` runs Swift Testing (`import Testing`) tests.
+- A hand-assembled `.app` bundle with an `Info.plist` and an ad-hoc signature launches and opens a file.
+- The linker prints two harmless warnings about missing `CommandLineTools/Developer/...` search paths.
+  These can be ignored.
+
+---
+
+## 2. Architecture
+
+### Overview
+```
+┌──────────────────────────── Document window ────────────────────────────┐
+│ Toolbar: [Editor | Split | Preview]                                      │
+│ ┌──────────── EditorPane ────────────┐┃┌─────────── PreviewPane ───────┐ │
+│ │ NSTextView (AppKit)                │┃│ WKWebView                     │ │
+│ │  • SyntaxStyler colours text       │┃│  • index.html + preview.js    │ │
+│ │  • reports top visible line ───────┼╂┼─▶ Diptych.scrollToLine()      │ │
+│ │  ◀─ scroll(to:) ───────────────────┼╂┼── postMessage {type:"scroll"} │ │
+│ └────────────────────────────────────┘┃└───────────────────────────────┘ │
+│                         NSSplitView (collapsible)                       │
+└─────────────────────────────────────────────────────────────────────────┘
+        ▲ text binding                             ▲ render(markdown)
+        │                                          │ (debounced 120 ms)
+   MarkdownDocument (FileDocument) ── WindowModel (owns EditorController,
+                                       PreviewController, PaneSync)
+```
+
+### Key decisions
+1. **SwiftUI `DocumentGroup` with a `FileDocument`.** This provides open/save/autosave/recents/versions and
+   Finder integration with no extra code.
+2. **The editor is AppKit `NSTextView`**, wrapped in `NSViewRepresentable`. SwiftUI's `TextEditor` can't do
+   syntax colouring or report its scroll position. `NSTextView` also gives undo, the Find bar
+   (⌘F), spell-check and standard text shortcuts for free.
+3. **The preview is a `WKWebView`** running bundled JavaScript (`markdown-it` plus plugins, `highlight.js`,
+   `DOMPurify`). markdown-it records source line ranges on every block, which is what scroll sync needs.
+4. **A custom URL scheme `diptych://`** serves bundled assets and files relative to the open document. Plain
+   `loadHTMLString` can't reliably load local images.
+   - `diptych://app/<path>` serves files from `Diptych.app/Contents/Resources/preview/`.
+   - `diptych://doc/<relative path>` serves files relative to the document's folder, for images.
+   - `diptych://file/<absolute path>` serves absolute local paths that appear in image tags.
+5. **A per-window `WindowModel`** owns long-lived controllers. The `WKWebView` and `NSTextView` are created once
+   per window and survive view-mode changes, so export and scroll sync work even when a pane is hidden.
+6. **A pure-AppKit split (`NSSplitViewController`)** hosts both panes. This gives reliable pane collapse,
+   animation and divider persistence. SwiftUI's `HSplitView` would destroy collapsed children.
+7. **Testable logic lives in `DiptychCore`**, a library with no AppKit/WebKit imports: tokenising, line maths,
+   URL mapping, export template and text decoding. Swift Testing tests run against it.
+
+### Repository layout and file ownership
+Each path has exactly one owner, so parallel agents never edit the same file.
+`L` = lead (Phase 0/2), `A`–`D` = Phase 1 workstreams.
+
+```
+MD-Reader/
+├── Package.swift                          L  (frozen after Phase 0)
+├── Makefile                               D
+├── README.md                              D
+├── PLAN.md                                L
+├── App/
+│   ├── Info.plist                         D  (template; version substituted at build)
+│   └── AppIcon.icns                       D  (generated, committed)
+├── Sources/
+│   ├── DiptychCore/                       (no AppKit / WebKit / SwiftUI imports)
+│   │   ├── Contracts.swift                L  (frozen after Phase 0)
+│   │   ├── LineIndex.swift                B
+│   │   ├── TextDecoding.swift             D
+│   │   ├── Highlighting/                  B
+│   │   ├── Export/                        C
+│   │   └── Preview/                       C  (scheme URL ↔ file URL mapping)
+│   └── Diptych/
+│       ├── App/                           D  (DiptychApp, MarkdownDocument, ContentView,
+│       │                                     WindowModel, SplitContainer, Commands,
+│       │                                     Settings, Preferences)
+│       ├── Editor/                        B
+│       ├── Preview/                       C
+│       ├── Export/                        C
+│       └── Sync/PaneSync.swift            L  (stub in Phase 0, implemented in Phase 2)
+├── Resources/preview/                     A  (stub in Phase 0, replaced by A)
+│   ├── index.html, preview.js, preview.css, print.css
+│   ├── vendor/…                           A
+│   └── VENDOR.md                          A  (versions, sources, SHA-256s)
+├── Tests/
+│   ├── DiptychCoreTests/                  B, C, D each own their own test files
+│   └── js/                                A  (node:test)
+├── Fixtures/                              L  (shared test documents)
+└── scripts/                               D  (build-app.sh, install.sh, make-icon.swift)
+```
+
+---
+
+## 3. Contracts (frozen in Phase 0)
+
+All workstreams code against these. A change needs the lead's sign-off, recorded here.
+
+### 3.1 Swift types (`Sources/DiptychCore/Contracts.swift`)
+```swift
+public enum ViewMode: String, CaseIterable, Codable, Sendable {
+    case editor, split, preview
+}
+
+/// A position in the source text. `line` is 0-based and fractional:
+/// 12.5 means "halfway through line 12".
+public struct SourcePosition: Equatable, Codable, Sendable {
+    public var line: Double
+    public init(line: Double)
+}
+
+@MainActor public protocol EditorScrolling: AnyObject {
+    /// Scroll so `position` sits at the top of the visible area. Must not echo a scroll event back.
+    func scroll(to position: SourcePosition)
+}
+
+@MainActor public protocol PreviewScrolling: AnyObject {
+    func scroll(to position: SourcePosition)
+}
+
+@MainActor public protocol PaneSyncing: AnyObject {
+    func editorDidScroll(to position: SourcePosition)   // user-driven scrolls only
+    func previewDidScroll(to position: SourcePosition)  // user-driven scrolls only
+    func previewDidRender()                             // re-align after each render
+}
+
+public enum PreviewMessage: Equatable, Sendable {       // decoded from JS postMessage
+    case ready
+    case rendered
+    case scroll(SourcePosition)
+}
+```
+
+### 3.2 JavaScript API (`window.Diptych`, in `preview.js`)
+| Call (Swift → JS, via `evaluateJavaScript`) | Behaviour |
+|---|---|
+| `Diptych.render(markdown: string)` | Render into `#content`. Keep scroll position stable. Post `rendered` when done. |
+| `Diptych.scrollToLine(line: number)` | Scroll instantly so fractional source `line` is at the top of the viewport. Must **not** post a `scroll` message for the scroll it causes. |
+| `Diptych.renderForExport(markdown: string) → string` | Return sanitised, highlighted HTML for the body, with **original** (un-rewritten) URLs and no `data-line-*` attributes. |
+
+| Message (JS → Swift, `window.webkit.messageHandlers.diptych.postMessage`) | When |
+|---|---|
+| `{type: "ready"}` | Once the page and libraries have loaded. Swift queues `render` calls until this arrives. |
+| `{type: "rendered"}` | After each `render`. |
+| `{type: "scroll", line: number}` | On user scroll, throttled to one per animation frame. `line` is the fractional source line at the top of the viewport. |
+
+### 3.3 Rendered HTML conventions
+- Every block element produced from a markdown-it token with a `map` gets
+  `data-line-start="<0-based>"` and `data-line-end="<exclusive>"` attributes.
+- The body is wrapped in `<article id="content" class="markdown-body">`.
+- Relative `src`/`href` values on images are rewritten to `diptych://doc/…`. Absolute paths and `file://`
+  values are rewritten to `diptych://file/…`. `http(s)` values are left alone.
+- A `<base href="diptych://doc/">` is set so other relative resources resolve the same way.
+
+### 3.4 Link and navigation policy (Preview host)
+- `http`, `https` and `mailto` links open in the user's default app (`NSWorkspace.open`). The web view never navigates away.
+- `#anchor` links scroll within the preview.
+- A link to another local `.md` file opens it in Diptych as a new document window.
+- All other navigations are cancelled.
+
+### 3.5 Controller surfaces (set in Phase 0 stubs)
+The Phase 0 stubs in `Sources/Diptych/{Editor,Preview,Export,Sync}` define the API that `WindowModel` (D)
+calls. B and C replace the stubs but **must keep these members with the same signatures** (adding more is
+fine). `SplitContainer` hosts `editor.view` / `preview.view` directly, so no SwiftUI representables are
+needed for the panes.
+
+| Type (owner) | Members WindowModel relies on |
+|---|---|
+| `EditorController` (B) | `weak var sync: PaneSyncing?` · `var onTextChange: ((String) -> Void)?` · `let view: NSScrollView` · `var text: String` · `func setText(_:)` · `func setFontSize(_: CGFloat)` · `func setSpellChecking(_: Bool)` · `func currentTopPosition() -> SourcePosition` · `func scroll(to:)` · `func focus()` |
+| `PreviewController` (C) | `weak var sync: PaneSyncing?` · `let webView: WKWebView` · `var view: NSView` · `func setDocumentURL(_: URL?)` (document **file** URL; C derives the folder) · `func render(_:)` (debounced) · `func renderNow(_:)` · `func setZoom(_: CGFloat)` · `func scroll(to:)` · `func exportBodyHTML(for:) async throws -> String` |
+| `Exporter` (C) | `static func exportHTML(markdown:preview:documentURL:window:)` · `static func exportPDF(preview:documentURL:window:)` · `static func print(preview:window:)` |
+| `PaneSync` (L) | `weak var editor` · `weak var preview` · `var editorTopPosition: () -> SourcePosition` · `var isEnabled: Bool` · `func alignPreviewToEditor()` |
+
+Build note: never run `swift build` and `swift test` concurrently in the same folder; it causes spurious
+"plugin for module 'TestingMacros' not found" errors.
+
+---
+
+## 4. Phases
+
+```
+Phase 0  Scaffold & contracts       (lead, sequential)        ── size: S
+Phase 1  Four parallel workstreams  A · B · C · D             ── size: M each
+Phase 2  Integrate + scroll sync    (lead, sequential)        ── size: M
+Phase 3  QA, performance, review    (2 parallel agents + lead) ── size: S–M
+Phase 4  Fix-ups, install, hand-over (lead)                   ── size: S
+```
+
+Phase 1 workstreams run as subagents in separate **git worktrees**. Each builds and tests in its
+own `.build` folder, because two concurrent `swift build`s in one folder lock each other. The git
+repository is local only, with no remote and nothing pushed.
+
+---
+
+### Phase 0 — Scaffold and contracts (lead)
+1. `git init` in `MD-Reader`. Add `.gitignore` (`.build/`, `build/`, `.DS_Store`, `*.xcodeproj`,
+   `.swiftpm/`).
+2. Write `Package.swift`: tools 6.0, Swift 6 language mode, `.macOS(.v15)`. Targets:
+   `DiptychCore` (library), `Diptych` (executable, depends on Core), `DiptychCoreTests`.
+3. Write `Contracts.swift` exactly as in §3.1.
+4. Add compiling stubs so the app launches end to end:
+   - `MarkdownDocument` (UTF-8 read/write), `DiptychApp` with `DocumentGroup`, and a `ContentView` with a
+     plain `TextEditor` and a bare `WKWebView`.
+   - A `PaneSync` stub that conforms to `PaneSyncing` and does nothing.
+   - Stub `Resources/preview/index.html` + `preview.js` that implement the §3.2 API naïvely: `render`
+     sets `<pre>` text, `scrollToLine` does nothing, and `ready`/`rendered` are posted.
+5. Write a minimal `scripts/build-app.sh` (D will harden it): `swift build`, assemble `build/Diptych.app`,
+   copy resources, copy a minimal `Info.plist`, ad-hoc sign.
+6. Add `Fixtures/`:
+   - `showcase.md`: every supported syntax element, a relative image, internal anchors, a link to
+     `other.md`, a 2,000-line code block section, and inline HTML including a `<script>` that must be stripped.
+   - `other.md`, `images/diptych-test.png`, `latin1.md` (ISO-8859-1 bytes), `crlf.md` (CRLF line endings).
+   - `scripts/gen-large-fixture.sh`, which writes `Fixtures/large.md` (~20,000 lines, ~1 MB, gitignored).
+7. **Exit check:** `swift build` and `swift test` pass. `scripts/build-app.sh` produces an app that opens
+   `Fixtures/showcase.md` and shows text in both panes. Commit as `Phase 0: scaffold and contracts`.
+
+---
+
+### Phase 1 — Parallel workstreams
+
+Every brief below is self-contained. Each agent must:
+- Edit **only** the paths it owns (§2 layout table). If it needs a change elsewhere, it describes the change
+  in its final report rather than making it.
+- Not change `Package.swift` or `Contracts.swift`.
+- Finish with `swift build`, `swift test` (and `node --test Tests/js` for A) passing in its worktree,
+  then commit to its branch with a clear message.
+- Report: what was built, deviations from contract (should be none), known issues, and how it was verified.
+
+The lead checks each branch with `git diff --name-only main...<branch>` to confirm it stayed within its
+owned paths before merging.
+
+---
+
+#### Workstream A — Preview renderer (HTML/CSS/JS)
+**Owns:** `Resources/preview/**`, `Tests/js/**`
+**Goal:** Turn a Markdown string into polished, safe, GitHub-style HTML inside the web view, with
+source-line mapping and scroll functions per §3.2–3.3.
+
+Tasks:
+1. **Vendor libraries** as pinned, minified browser builds into `Resources/preview/vendor/`. Download them from
+   `cdn.jsdelivr.net/npm/<pkg>@<exact version>/…` or cdnjs, and record each file's version, URL and
+   SHA-256 in `VENDOR.md`. Starting pins (use them if they exist, and note it if you pick another):
+   - `markdown-it@14.1.0` (`dist/markdown-it.min.js`)
+   - `markdown-it-footnote@4.0.0`
+   - `markdown-it-task-lists@2.1.1`
+   - `markdown-it-anchor@9.2.0` (UMD build)
+   - `dompurify@3.1.6` (`dist/purify.min.js`)
+   - `highlight.js@11.9.0`: the "common languages" browser build, plus `github` and `github-dark` themes
+   - `github-markdown-css@5.5.1` (`github-markdown.css`, which switches light/dark automatically)
+2. **`index.html`:** load everything via `diptych://app/…`. Add the `<base>` tag and an
+   `<article id="content" class="markdown-body">`. Set a strict CSP: `default-src diptych: https: data:;`
+   `script-src diptych://app;` `style-src diptych://app 'unsafe-inline';`. The CSP plus DOMPurify mean
+   scripts in documents never run.
+3. **`preview.js`:**
+   - markdown-it set up with `html: true, linkify: true, typographer: false`, the plugins above, and
+     highlight.js for fenced code (auto-detect only when no language is given).
+   - Add a core rule that sets `data-line-start`/`data-line-end` from `token.map` on block-open tokens:
+     paragraphs, headings, lists, list items, blockquotes, tables, table rows, fences, code blocks and hr.
+   - Sanitise with DOMPurify, keeping `data-line-*`, `id`, `class`, task-list checkboxes (disabled) and
+     `<details>/<summary>`.
+   - Rewrite URLs per §3.3.
+   - `render` swaps `#content` contents in a single assignment and keeps the current scroll position.
+   - `scrollToLine(line)`: find the last block whose `start ≤ line`. Interpolate between that block's top
+     and the next block's top using `(line − start)/(end − start)`. Set `scrollTop` instantly. Set a
+     `programmatic` flag that suppresses the next `scroll` event.
+   - Scroll reporting: the inverse mapping. Throttle with `requestAnimationFrame`, post
+     `{type:"scroll", line}`, and skip programmatic scrolls.
+   - `renderForExport` per §3.2.
+   - Post `ready` after setup and `rendered` after each render.
+   - Wrap every entry point in try/catch, so a bad document shows an inline error block and never a blank pane.
+4. **`preview.css`:** comfortable reading layout with a max width of about 860 px, centred, with padding.
+   Use system fonts. Code blocks follow light/dark mode via `prefers-color-scheme`, switching between the
+   two highlight.js themes. Images fit the width. Tables scroll sideways when wide.
+5. **`print.css`** (for `@media print`): page margins, avoid breaking inside code blocks/tables/images, link
+   URLs not printed, and always the light theme.
+6. **Tests (`Tests/js/*.test.js`, Node 16's built-in `node:test`):** load the vendored UMD files with
+   `vm`, then assert:
+   - Line attributes on headings, paragraphs, lists, fences and tables.
+   - Task lists, footnotes, tables and strikethrough render.
+   - URL rewriting rules.
+   - `renderForExport` keeps original URLs and drops `data-line-*`.
+
+   DOM-dependent behaviour (DOMPurify, scrolling) is checked in Phase 3 in the real app.
+
+**Done when:** `node --test Tests/js` passes, and opening `index.html` through the Phase 0 stub host renders
+`Fixtures/showcase.md` correctly in light and dark mode.
+
+---
+
+#### Workstream B — Editor pane (AppKit)
+**Owns:** `Sources/Diptych/Editor/**`, `Sources/DiptychCore/Highlighting/**`,
+`Sources/DiptychCore/LineIndex.swift`, `Tests/DiptychCoreTests/{LineIndex,Highlighting}*Tests.swift`
+**Goal:** A fast, pleasant Markdown editor with syntax colouring, which reports and accepts scroll positions
+per §3.1.
+
+Tasks:
+1. **`LineIndex` (Core):** built from a `String`. It maps UTF-16 offset ↔ 0-based line, and
+   line → UTF-16 range. It handles `\n`, `\r\n` and `\r`, and rebuilds in O(n). Tests cover empty text,
+   a trailing newline, CRLF and emoji/combining characters.
+2. **`MarkdownTokenizer` (Core):** a pure function `tokens(in: String) -> [HighlightToken]`, where a token is a
+   kind plus an NSRange. It is line-based with fenced-code and front-matter state. Kinds:
+   - heading(level) and setext underline
+   - emphasis, strong, strikethrough
+   - inline code, fence delimiter, fence body
+   - link text, link URL, image, autolink
+   - blockquote marker, list marker (bullet/number/task box), horizontal rule
+   - HTML tag, YAML front matter
+
+   Tests cover each kind, nested emphasis, unclosed fences, and `*` inside code (not emphasis).
+3. **`EditorTextView` (an NSTextView subclass) and `EditorController`:**
+   - Monospaced system font with size from preferences. Comfortable line height (`lineHeightMultiple`
+     about 1.25) and text insets.
+   - Wraps to the width of the pane, with no horizontal scroll.
+   - `allowsUndo`, `usesFindBar`, `isIncrementalSearchingEnabled`.
+   - Turn off smart quotes, smart dashes and text replacement, because they corrupt Markdown.
+     Continuous spell-check follows the setting.
+   - Tab inserts 4 spaces. Return continues a list or blockquote marker, and Return on an empty list item
+     ends the list.
+   - ⌘B / ⌘I wrap the selection in `**` / `*`, and toggle off if already wrapped.
+4. **`SyntaxStyler`:** applies `MarkdownTokenizer` output as temporary attributes, without touching the
+   stored text, using dynamic `NSColor`s that adapt to light/dark.
+   - Headings are bold and slightly larger.
+   - Markup characters (`#`, `*`, `` ` ``, `>`) are dimmed.
+   - Code uses a subtle background colour.
+   - Re-style the whole document on edit when it is under 200 KB, otherwise only the visible range plus a
+     margin, debounced 50 ms.
+5. **`EditorView` (NSViewRepresentable):**
+   - Hosts the controller's scroll view.
+   - Pushes edits into the `Binding<String>`.
+   - In `updateNSView`, replaces the text only if it differs and the change didn't come from the editor
+     itself, so the cursor, selection and undo history are kept.
+6. **Scroll integration:**
+   - `EditorController` conforms to `EditorScrolling`.
+   - It observes the clip view's bounds changes to compute the fractional top line, using the layout
+     manager or text layout plus `LineIndex`.
+   - It calls `PaneSyncing.editorDidScroll` only for user-initiated scrolls (a programmatic-scroll flag
+     guards this).
+
+**Done when:** tests pass, and in the Phase 0 shell (temporarily swapped in locally, not committed outside
+owned paths) `showcase.md` edits smoothly with correct colours in both appearances. `large.md` typing stays
+responsive (no visible lag).
+
+> Undo caveat to verify: typing must register undo on the **window's** undo manager, so the document
+> gets its unsaved dot. One ⌘Z must undo one typing chunk, once. If SwiftUI's document binding also
+> registers undo (double undo), report it. The lead fixes it in Phase 2.
+
+---
+
+#### Workstream C — Preview host and export (Swift/WebKit)
+**Owns:** `Sources/Diptych/Preview/**`, `Sources/Diptych/Export/**`,
+`Sources/DiptychCore/Export/**`, `Sources/DiptychCore/Preview/**`,
+`Tests/DiptychCoreTests/{Export,SchemeURL}*Tests.swift`
+**Goal:** Host the renderer safely, feed it text, bridge messages, and implement HTML/PDF export and printing.
+
+Tasks:
+1. **`SchemeURL` (Core):** pure mapping functions.
+   - `diptych://app/<p>` → a URL inside the resources folder. Reject `..` escapes.
+   - `diptych://doc/<p>` → a URL relative to the document directory, percent-decoded. `nil` if the document
+     is untitled.
+   - `diptych://file/<abs>` → an absolute file URL.
+   - MIME type from the file extension.
+
+   Tests cover each case, spaces/Unicode in paths, and escape attempts.
+2. **`DiptychSchemeHandler` (WKURLSchemeHandler):** serves the above. 404 when missing. Never serves
+   directories.
+3. **`PreviewController`:** owns one `WKWebView`.
+   - Configuration:
+     - The scheme handler is registered for `diptych`.
+     - JavaScript is allowed only for the app's own `preview.js`; the CSP from workstream A blocks scripts in documents.
+     - `developerExtrasEnabled` in debug builds only.
+     - The background is transparent until the first render, so the pane never flashes white in dark mode.
+   - Loads `diptych://app/index.html`. Queues `render` until `ready` arrives.
+   - Debounces renders (120 ms after the last keystroke, immediately on first load).
+   - Passes the Markdown as a JSON-encoded string literal (no string-interpolation injection).
+   - Decodes messages into `PreviewMessage` and forwards them to `PaneSyncing`.
+   - Conforms to `PreviewScrolling` by calling `Diptych.scrollToLine`.
+   - Implements the navigation policy from §3.4.
+   - Updates the document base directory when the document is saved to a new location.
+4. **`PreviewView` (NSViewRepresentable):** hosts the controller's web view.
+5. **`ExportDocument` (Core):** builds a standalone HTML page from body HTML, title, and the CSS strings
+   (markdown CSS, both highlight themes behind `prefers-color-scheme`, print CSS), with UTF-8 meta and a
+   viewport meta. Tests check the structure and that `</style>` in content can't break out.
+6. **`Exporter`:**
+   - *Export as HTML…*: `NSSavePanel` (default name `<doc>.html`, next to the document). Calls
+     `Diptych.renderForExport`, wraps the result with `ExportDocument`, and writes it atomically.
+     Relative image paths keep working when the file is saved beside the `.md`.
+   - *Export as PDF…*: `NSSavePanel` (`<doc>.pdf`). `webView.printOperation(with:)` with
+     `jobDisposition = .save` and the save URL, A4/Letter from the system locale, 18 mm margins, and no panel.
+   - *Print…*: the same print operation with the standard print panel.
+   - Export and print work even when the preview pane is collapsed (the web view still exists,
+     just hidden).
+
+**Done when:** tests pass. In the Phase 0 shell (with the stub or A's renderer if merged locally), images in
+`Fixtures/images` load, external links open in the browser, a link to `other.md` opens a new window,
+`<script>` in `showcase.md` doesn't run, and HTML/PDF exports open correctly in Safari/Preview.
+
+---
+
+#### Workstream D — App shell, settings, packaging and icon
+**Owns:** `Sources/Diptych/App/**`, `Sources/DiptychCore/TextDecoding.swift`, `App/**`, `scripts/**`,
+`Makefile`, `README.md`, `Tests/DiptychCoreTests/TextDecoding*Tests.swift`
+**Goal:** Everything that makes Diptych feel like a proper Mac app.
+
+Tasks:
+1. **`TextDecoding` (Core):** decode `Data` as UTF-8 (strip a BOM), falling back to
+   `NSString` encoding detection and then Windows-1252. Record which encoding was used and the line-ending
+   style. Saving writes UTF-8 and keeps the original line endings. Tests cover UTF-8, a BOM, Latin-1, CRLF
+   round-trip and an empty file.
+2. **`MarkdownDocument` (FileDocument):**
+   - Readable types: `net.daringfireball.markdown` plus `public.plain-text`. Writable: markdown.
+   - New documents start empty.
+3. **`WindowModel` (`@MainActor ObservableObject`, one per window):** creates and owns the
+   `EditorController` (B), the `PreviewController` (C) and the `PaneSync` (L). Holds the view mode.
+   Code against the contracts. While B and C are in progress, use their Phase 0 stubs.
+4. **`SplitContainer`:** an `NSSplitViewController` representable with two panes.
+   - Collapses and expands with animation according to `ViewMode`.
+   - Divider position autosaved, with a minimum pane width of 240 pt.
+   - Remembers the mode per window via `@SceneStorage`. New windows use the default from Settings.
+5. **Toolbar:** a segmented `Picker` for the view mode (SF Symbols: `text.alignleft`,
+   `rectangle.split.2x1`, `doc.richtext`). The window title, proxy icon and edited dot are left to the system.
+6. **Commands:**
+   - View menu: Editor Only ⌘1, Split ⌘2, Preview Only ⌘3, Sync Scrolling (toggle), Bigger ⌘+, Smaller ⌘−,
+     Actual Size ⌘0. Font-size commands apply to the editor and scale the preview together.
+   - File menu: Export as HTML… ⇧⌘E, Export as PDF… ⌥⌘E, and Print… ⌘P, wired to C's `Exporter`
+     through `WindowModel` (use `FocusedValue` to reach the active window).
+   - Format menu: Bold ⌘B, Italic ⌘I.
+7. **Settings window (`Settings` scene):**
+   - Open files in: Split / Preview only / Editor only (default Split).
+   - Editor font size (11–24, default 14).
+   - Sync scrolling (default on).
+   - Check spelling while typing (default off).
+   - Store with `@AppStorage`. Key names go in one `Preferences.swift` enum.
+8. **`App/Info.plist`:**
+   - Bundle identifier `local.diptych.Diptych`, display name Diptych, version placeholders,
+     `LSMinimumSystemVersion` 15.0, `NSHighResolutionCapable`, and app category `public.app-category.productivity`.
+   - `CFBundleDocumentTypes` for Markdown with role Editor and rank Default, covering the extensions
+     `md, markdown, mdown, mkd, mkdn, mdwn`.
+   - `UTImportedTypeDeclarations` for `net.daringfireball.markdown`, conforming to `public.plain-text`.
+   - Plain text with role Viewer and rank Alternate.
+9. **Icon (`scripts/make-icon.swift`):** draws the icon with CoreGraphics at 1024 px. Two rounded panels
+   side by side like a hinged diptych: the left shows monospaced lines with a `#`, the right shows a
+   rendered heading and text bars, in a soft gradient. Exports the `.iconset` sizes and runs
+   `iconutil -c icns`. Commit `App/AppIcon.icns`.
+10. **`scripts/build-app.sh [debug|release]`:**
+    - Runs `swift build`, then assembles `build/Diptych.app` (`MacOS/`, `Resources/preview`,
+      `AppIcon.icns`, `Info.plist` with the version from `git describe` or `0.1.0`).
+    - Ad-hoc signs, then verifies with `codesign --verify` and `plutil -lint`.
+    - Exits non-zero on any failure.
+11. **`scripts/install.sh`:** copies the app to `~/Applications` (or `/Applications` with `--system`), then
+    registers it with LaunchServices (`lsregister -f`). It prints how to make Diptych the default app for
+    `.md` files: Finder ▸ Get Info ▸ Open with ▸ Diptych ▸ Change All….
+12. **`Makefile`:** `build`, `test` (Swift + JS), `app`, `run` (build the app and open `Fixtures/showcase.md`),
+    `install`, `icon`, `clean`.
+13. **`README.md`:** what Diptych is, requirements, build/install/run commands, how to make it the default
+    for `.md` files, the keyboard shortcuts table, and a project layout summary.
+
+**Done when:** tests pass, `make app` produces a signed bundle that shows the icon in Finder and the Dock,
+Finder ▸ Open With lists Diptych for `.md`, view modes, settings and menus work with the stub panes, and
+⌘N/⌘O/⌘S/Revert/Recents behave normally.
+
+---
+
+### Phase 2 — Integration and scroll sync (lead)
+1. Merge branches in order D → B → C → A, running `swift build && swift test && node --test Tests/js` after
+   each. Remove the Phase 0 stubs that each workstream replaced.
+2. **Implement `PaneSync`:**
+   - When enabled, editor scrolls drive the preview, and preview scrolls drive the editor.
+   - **Loop guard:** each side flags its own programmatic scrolls (per the contracts). `PaneSync` also
+     ignores events from the side it just drove for one run-loop turn, so momentum scrolling doesn't
+     ping-pong.
+   - **After each render** (`previewDidRender`), re-apply the editor's current top line to the preview.
+     The preview then stays aligned while you type.
+   - Toggling Sync Scrolling on aligns the preview to the editor immediately.
+3. Resolve anything workstreams reported, including the undo caveat from B if it occurred.
+4. Make sure that changing the view mode keeps both panes' positions.
+5. **Exit check:** every item in §5 in the "Core" and "Sync" groups passes. Commit as
+   `Phase 2: integration and scroll sync`.
+
+### Phase 3 — QA and review (two parallel agents, then lead)
+- **QA agent:** runs the full §5 checklist against `build/Diptych.app` using screenshots via computer use,
+  in light and dark mode. It reports each item as pass or fail, with a screenshot for each failure.
+  It only reads and reports; it changes no code.
+- **Review agent:** reviews code for correctness, concurrency (Swift 6 `@MainActor` issues), retain
+  cycles (`WKScriptMessageHandler` holding the controller strongly), injection in `evaluateJavaScript`, and
+  file-handling edge cases. It reports findings and makes no edits.
+- **Lead:** performance checks with `Fixtures/large.md`. Targets: opens in under 1 s, typing latency not
+  noticeable, re-render under 150 ms (log timings in debug builds).
+
+### Phase 4 — Fix-ups and hand-over (lead)
+Fix the confirmed issues from Phase 3, re-run §5, then `make install`. Commit, and tag `v1.0.0` locally.
+
+---
+
+## 5. Acceptance checklist (whole app)
+
+**Core**
+- [ ] Double-clicking a `.md` in Finder (with Diptych set as default) opens it in its own window, with no other UI.
+- [ ] File ▸ Open, drag-to-Dock-icon, and Open Recent all work.
+- [ ] Editing shows the unsaved dot. ⌘S saves. Autosave and Revert ▸ Browse All Versions work.
+- [ ] ⌘Z / ⇧⌘Z undo and redo typing correctly (one step per typing chunk, no double undo).
+- [ ] Latin-1 and CRLF fixtures open correctly. Saving keeps CRLF line endings and the content.
+- [ ] Closing with unsaved changes behaves like other Mac apps.
+- [ ] ⌘F find bar works in the editor.
+
+**Rendering**
+- [ ] `showcase.md`: headings, lists, nested lists, task lists, tables, footnotes, strikethrough, block
+      quotes, code with highlighting, and inline HTML all render like GitHub.
+- [ ] The relative image in `Fixtures/images` shows. Remote `https` images show.
+- [ ] `<script>` and `onerror=` attributes in the fixture do not run.
+- [ ] External links open in the browser. `#anchor` links scroll. A link to `other.md` opens a new Diptych window.
+- [ ] The preview updates within about 150 ms of typing pausing, without jumping scroll position.
+- [ ] Light and dark mode both look right in both panes, with no white flash on open in dark mode.
+
+**Editor**
+- [ ] Syntax colours are correct for every token kind, in both appearances.
+- [ ] Smart quotes and dashes are off. Tab inserts spaces. Return continues lists and quotes. ⌘B/⌘I toggle wrapping.
+- [ ] Font size commands work and persist.
+
+**View modes**
+- [ ] ⌘1/⌘2/⌘3 and the toolbar control switch modes with animation. Divider position is remembered.
+- [ ] The mode is remembered per window. The "Open files in" setting applies to newly opened files.
+
+**Sync**
+- [ ] Scrolling the editor keeps the corresponding preview section at the top, and the reverse.
+- [ ] No jitter or feedback loop with trackpad momentum scrolling.
+- [ ] Typing near the bottom of a long document keeps the preview aligned.
+- [ ] Turning Sync Scrolling off makes the panes scroll independently.
+
+**Export**
+- [ ] Export as HTML produces a standalone file that looks the same in Safari, with images beside it working.
+- [ ] Export as PDF produces a paginated PDF with sensible page breaks and light styling.
+- [ ] Print… shows the system print panel.
+- [ ] Export works while in Editor-only mode.
+
+**Packaging**
+- [ ] The icon shows in Finder, the Dock and the app switcher.
+- [ ] Finder ▸ Get Info ▸ Open with lists Diptych for `.md`.
+- [ ] `make install` puts the app in `~/Applications` and it launches from Spotlight.
+
+**Performance**
+- [ ] `large.md` (~1 MB) opens in under 1 s, and typing and scrolling stay smooth.
+
+---
+
+## 6. Risks and mitigations
+| Risk | Mitigation |
+|---|---|
+| SwiftUI `FileDocument` binding plus `NSTextView` causes double undo or a missing edited dot | B verifies early. Fallback: register text changes through the window's `undoManager` only and update the binding without SwiftUI undo, or switch to `ReferenceFileDocument`. |
+| External edits to an open file (for example from another editor) aren't picked up | Test in Phase 3. If DocumentGroup doesn't reload, add an `NSFilePresenter` in `WindowModel` that reloads when there are no unsaved changes, and prompts otherwise. |
+| `WKWebView` `printOperation` gives a blank PDF if the view is collapsed or has a zero frame | C keeps the web view in the hierarchy with a non-zero frame (hidden by the split, not removed). If it's still blank, render into an off-screen `WKWebView` for export. |
+| Scroll sync jitter | Clear ownership of the "driving" side, programmatic-scroll flags on both sides, and rAF throttling. Tune in Phase 2. |
+| Swift 6 strict concurrency friction with WebKit delegates | Keep all UI classes `@MainActor`. Use `MainActor.assumeIsolated` only in delegate callbacks that are documented as running on the main thread. |
+| No full Xcode (no Instruments, Interface Builder or asset catalogs) | The design needs none of them. The icon is built with `iconutil`, and performance is measured with simple timing logs. |
+| Node 16 is old | Only used for `node:test` against vendored UMD files. No npm packages are needed. |
+
+---
+
+## 7. Running the plan with subagents
+1. The lead completes Phase 0 on `main` and commits.
+2. The lead starts four subagents (A–D) in separate worktrees, each given its §4 brief, §2 ownership rows
+   and §3 contracts verbatim.
+3. As each finishes, the lead checks the owned-paths diff, builds and tests the branch, then merges in
+   the order D → B → C → A.
+4. Phase 2 is done by the lead. Phase 3 runs a QA agent and a review agent in parallel. Phase 4 is done by the lead.
+
+Merge conflicts should be impossible by construction, because no two workstreams own the same file.
+If one happens, it means a workstream strayed outside its paths, and the lead rejects that part.
+
+### Model assignment (agreed 2026-11-18)
+| Work | Model | Effort |
+|---|---|---|
+| Phase 0, Phase 2, Phase 4 (lead) | Opus 5.5 (this session) | medium / high for Phase 2 |
+| A — preview renderer | Sonnet 5.5 | medium |
+| B — editor pane | Sonnet 5.5 | high |
+| C — preview host + export | Sonnet 5.5 | high |
+| D — app shell, packaging, icon | Sonnet 5.5 | medium |
+| Phase 3 QA (computer use) | Sonnet 5.5 | medium |
+| Phase 3 code review | Opus 5.5 | medium |
