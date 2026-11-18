@@ -43,7 +43,40 @@ final class DiptychSplitViewController: NSSplitViewController {
 
         splitView.isVertical = true
         splitView.dividerStyle = .thin
-        splitView.autosaveName = "DiptychMainSplit"
+        // No autosaveName: NSSplitView's autosave also restores *collapsed* state, which fights
+        // ViewMode. Only the editor/preview width ratio is remembered (see below).
+    }
+
+    private static let ratioKey = "DiptychSplitRatio"
+    private var restoredRatio = false
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        guard !restoredRatio else { return }
+        restoredRatio = true
+        // Re-assert the mode in case anything changed collapse state during window restoration.
+        if let mode = appliedMode {
+            editorItem.isCollapsed = mode == .preview
+            previewItem.isCollapsed = mode == .editor
+        }
+        applySavedRatio()
+    }
+
+    private func applySavedRatio() {
+        guard !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
+        let width = splitView.bounds.width
+        guard width > 2 * Self.minimumPaneWidth else { return }
+        let stored = UserDefaults.standard.double(forKey: Self.ratioKey)
+        let ratio = (0.2...0.8).contains(stored) ? stored : 0.5
+        splitView.setPosition((width * ratio).rounded(), ofDividerAt: 0)
+    }
+
+    override func splitViewDidResizeSubviews(_ notification: Notification) {
+        super.splitViewDidResizeSubviews(notification)
+        guard restoredRatio, !isTransitioning, !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
+        let width = splitView.bounds.width
+        guard width > 0 else { return }
+        UserDefaults.standard.set(Double(editorItem.viewController.view.frame.width / width), forKey: Self.ratioKey)
     }
 
     @available(*, unavailable)
@@ -63,7 +96,22 @@ final class DiptychSplitViewController: NSSplitViewController {
         if !previewCollapsed { set(previewItem, collapsed: false, animated: animate) }
         if editorCollapsed { set(editorItem, collapsed: true, animated: animate) }
         if previewCollapsed { set(previewItem, collapsed: true, animated: animate) }
+
+        // Pane widths are transitional while collapsing/expanding: don't record them as the ratio,
+        // and restore the remembered ratio once a return to Split has settled.
+        guard !first else { return }
+        isTransitioning = true
+        transitionGeneration += 1
+        let generation = transitionGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animate ? 0.3 : 0)) { [weak self] in
+            guard let self, self.transitionGeneration == generation else { return }
+            if mode == .split { self.applySavedRatio() }
+            self.isTransitioning = false
+        }
     }
+
+    private var isTransitioning = false
+    private var transitionGeneration = 0
 
     private func set(_ item: NSSplitViewItem, collapsed: Bool, animated: Bool) {
         guard item.isCollapsed != collapsed else { return }
