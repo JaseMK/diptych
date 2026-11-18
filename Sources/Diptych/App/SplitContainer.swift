@@ -75,10 +75,19 @@ final class DiptychSplitViewController: NSSplitViewController {
         splitView.setPosition((width * ratio).rounded(), ofDividerAt: 0)
     }
 
+    /// Width of the split view when the subviews last changed size.
+    private var lastWidth: CGFloat = 0
+
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
-        guard restoredRatio, !isTransitioning, !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
         let width = splitView.bounds.width
+        // Only a divider drag (same overall width) expresses a preferred ratio. When the whole split
+        // changes width (window resize, outline sidebar sliding or being resized) the panes'
+        // widths are incidental, so leave the stored ratio alone.
+        let containerResized = abs(width - lastWidth) > 0.5
+        lastWidth = width
+        guard !containerResized else { return }
+        guard restoredRatio, !isTransitioning, !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
         guard width > 0 else { return }
         UserDefaults.standard.set(Double(editorItem.viewController.view.frame.width / width), forKey: Self.ratioKey)
     }
@@ -127,7 +136,7 @@ final class DiptychSplitViewController: NSSplitViewController {
         isTransitioning = true
         transitionGeneration += 1
         let generation = transitionGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // after the sidebar slide
             guard let self, self.transitionGeneration == generation else { return }
             if self.appliedMode == .split { self.applySavedRatio() }
             self.isTransitioning = false

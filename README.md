@@ -10,7 +10,7 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 
 New in 1.1:
 
-- **Outline sidebar** of the document's headings (⌃⌘S). Click a heading to jump both panes to it; the current section is highlighted as you scroll.
+- **Outline sidebar** of the document's headings. Collapse it with the sidebar button, ⌃⌘S or by dragging its edge closed, and drag the edge to resize it. Click a heading to jump both panes to it; the current section is highlighted as you scroll.
 - **Status bar** (View ▸ Show/Hide Status Bar) with words, characters and reading time, plus the same counts for the selection.
 - **Reloads automatically** when another program changes the open file, as long as you have no unsaved edits. Unsaved edits are never discarded.
 - **Copy as Rich Text** (⌥⇧⌘C) puts the selection, or the whole document, on the clipboard as HTML and RTF.

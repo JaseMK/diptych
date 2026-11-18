@@ -14,6 +14,9 @@ final class WindowModel: ObservableObject {
     private let fileWatcher = FileWatcher()
 
     @Published var viewMode: ViewMode = .split
+    /// Outline sidebar shown (`.all`) or collapsed (`.detailOnly`).
+    @Published var columnVisibility: NavigationSplitViewVisibility =
+        (UserDefaults.standard.object(forKey: Preferences.showOutline) as? Bool ?? Preferences.showOutlineDefault) ? .all : .detailOnly
 
     private(set) var fileURL: URL?
     private var lastKnownText: String?
@@ -70,6 +73,7 @@ final class WindowModel: ObservableObject {
         textBinding = text
         DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
+        lastDiskText = fileURL == nil ? nil : text.wrappedValue
         self.fileURL = fileURL
         editor.documentURL = fileURL
         editor.setText(text.wrappedValue)
@@ -94,6 +98,8 @@ final class WindowModel: ObservableObject {
 
     func fileURLChanged(_ url: URL?) {
         fileURL = url
+        // An untitled document that was just saved: what is on disk is what the editor holds.
+        if url != nil, lastDiskText == nil { lastDiskText = editor.text }
         editor.documentURL = url
         preview.setDocumentURL(url)
         fileWatcher.watch(url)
@@ -140,6 +146,7 @@ final class WindowModel: ObservableObject {
     /// Outline click: both panes go to the heading, in every view mode.
     func jumpToHeading(_ entry: OutlineEntry) {
         let line = entry.line
+        if pendingRestore != nil { pendingRestore = (SourcePosition(line: Double(line)), true) }
         lastTopLine = Double(line)
         sync.jump(to: SourcePosition(line: Double(line))) { editor.goToLine(line) }
     }
@@ -165,6 +172,9 @@ final class WindowModel: ObservableObject {
         return (size, date)
     }
 
+    /// The text last known to be in the file on disk (at open, after our saves, after a reload).
+    private var lastDiskText: String?
+
     private func reloadIfSafe(attempt: Int = 0) async {
         guard let window = editor.view.window,
               let document = NSDocumentController.shared.document(for: window),
@@ -183,10 +193,20 @@ final class WindowModel: ObservableObject {
         }
         guard !document.isDocumentEdited, let data = try? Data(contentsOf: url) else { return }
         let decoded = TextDecoding.decode(data)
-        // Our own save, or no real change.
-        guard Self.normalisedLines(decoded.text) != Self.normalisedLines(lastKnownText ?? "") else { return }
+        let onDisk = Self.normalisedLines(decoded.text)
+        let inEditor = Self.normalisedLines(editor.text)
+        // Our own save (or autosave), or no real change: remember what is on disk now.
+        if onDisk == inEditor {
+            lastDiskText = decoded.text
+            return
+        }
+        // Second guard, independent of NSDocument's edited flag (which some edit paths, such as text
+        // inserted through accessibility, never set): only replace text that matches what was last on
+        // disk, so nothing that exists only in the editor can be lost.
+        guard let lastDiskText, inEditor == Self.normalisedLines(lastDiskText) else { return }
         do {
             try document.revert(toContentsOf: url, ofType: document.fileType ?? UTType.markdown.identifier)
+            self.lastDiskText = decoded.text
         } catch {
             NSLog("Diptych: could not reload \(url.lastPathComponent): \(error.localizedDescription)")
         }
@@ -222,6 +242,11 @@ final class WindowModel: ObservableObject {
 
     /// Reading position captured just before a mode change, restored once the panes have re-wrapped.
     private var positionBeforeModeChange: SourcePosition?
+    /// Bumped by each mode change; a pending post-animation restore only runs for the latest one.
+    private var modeRestoreGeneration = 0
+    /// Where the post-animation restore will scroll to. An outline jump during the animation replaces
+    /// it, because re-wrapping as the panes resize would otherwise shift the jump's position.
+    private var pendingRestore: (position: SourcePosition, fromJump: Bool)?
 
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
@@ -236,15 +261,21 @@ final class WindowModel: ObservableObject {
         if mode != .preview { editor.focus() }
         let saved = positionBeforeModeChange ?? editor.currentTopPosition()
         positionBeforeModeChange = nil
+        pendingRestore = (saved, false)
         let restore = { [weak self] in
-            guard let self else { return }
-            self.editor.scroll(to: saved)
-            self.sync.alignPreviewToEditor()
+            guard let self, let target = self.pendingRestore else { return }
+            self.editor.scroll(to: target.position)
+            // An outline jump moves the preview even when sync scrolling is off.
+            if target.fromJump { self.preview.scroll(to: target.position) } else { self.sync.alignPreviewToEditor() }
         }
         restore()
-        Task { @MainActor in
+        modeRestoreGeneration += 1
+        let generation = modeRestoreGeneration
+        Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))   // after the collapse/expand animation
+            guard let self, self.modeRestoreGeneration == generation else { return }   // a newer mode change
             restore()
+            self.pendingRestore = nil
         }
     }
 

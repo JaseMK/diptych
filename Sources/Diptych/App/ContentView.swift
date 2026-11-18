@@ -17,27 +17,26 @@ struct ContentView: View {
     @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
 
+    /// Mirrors `showOutline` (shared by all windows); the split view also changes it when the user drags
+    /// the sidebar closed or uses the sidebar button.
+    /// (Held by the model: `@State` needs a SwiftUI macro plugin that Command Line Tools lacks.)
+    private var outlineVisible: Bool { model.columnVisibility != .detailOnly }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if showOutline {
-                    OutlineSidebar(info: model.info) { model.jumpToHeading($0) }
-                    Divider()
-                }
+        NavigationSplitView(columnVisibility: $model.columnVisibility) {
+            OutlineSidebar(info: model.info) { model.jumpToHeading($0) }
+                .navigationSplitViewColumnWidth(min: 140, ideal: OutlineSidebar.width, max: 420)
+        } detail: {
+            VStack(spacing: 0) {
                 SplitContainer(editorView: model.editor.view, previewView: model.preview.view,
-                               mode: model.viewMode, sidebarVisible: showOutline)
-            }
-            if showStatusBar {
-                Divider()
-                StatusBar(info: model.info)
-            }
-        }
-        .frame(minWidth: showOutline ? 521 + OutlineSidebar.width : 520, minHeight: 320)
-        .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    Button { showOutline.toggle() } label: { Label("Outline", systemImage: "sidebar.left") }
-                        .help(showOutline ? "Hide Outline (⌃⌘S)" : "Show Outline (⌃⌘S)")
+                               mode: model.viewMode, sidebarVisible: outlineVisible)
+                if showStatusBar {
+                    Divider()
+                    StatusBar(info: model.info)
                 }
+            }
+            .frame(minWidth: 520, minHeight: 320)
+            .toolbar {
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: modeBinding) {
                         Label("Editor", systemImage: "text.alignleft").tag(ViewMode.editor)
@@ -49,8 +48,18 @@ struct ContentView: View {
                     .help("Editor, Split or Preview (⌘1, ⌘2, ⌘3)")
                 }
             }
+        }
+        .onChange(of: showOutline) { _, show in
+            let target: NavigationSplitViewVisibility = show ? .all : .detailOnly
+            if model.columnVisibility != target { withAnimation { model.columnVisibility = target } }
+        }
+        .onChange(of: model.columnVisibility) { _, newValue in
+            let show = newValue != .detailOnly
+            if showOutline != show { showOutline = show }
+        }
             .focusedSceneObject(model)
             .onAppear {
+                model.columnVisibility = showOutline ? .all : .detailOnly
                 model.viewMode = ViewMode(rawValue: storedMode) ?? ViewMode(rawValue: defaultMode) ?? .split
                 model.attach(text: $document.text, fileURL: fileURL)
                 model.applyFontSize(fontSize)

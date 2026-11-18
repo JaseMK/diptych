@@ -30,6 +30,7 @@ final class DocumentInfo: ObservableObject {
 // MARK: - Outline sidebar
 
 struct OutlineSidebar: View {
+    /// Default (ideal) width; the user can drag the sidebar between 140 and 420 pt, or closed.
     static let width: CGFloat = 220
     @ObservedObject var info: DocumentInfo
     let onSelect: (OutlineEntry) -> Void
@@ -51,8 +52,7 @@ struct OutlineSidebar: View {
                 list
             }
         }
-        .frame(width: Self.width)
-        .background(.regularMaterial)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Outline")
     }
