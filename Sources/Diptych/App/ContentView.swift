@@ -13,11 +13,31 @@ struct ContentView: View {
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
+    @AppStorage(Preferences.showOutline) private var showOutline = Preferences.showOutlineDefault
+    @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
+    @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
 
     var body: some View {
-        SplitContainer(editorView: model.editor.view, previewView: model.preview.view, mode: model.viewMode)
-            .frame(minWidth: 520, minHeight: 320)
-            .toolbar {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if showOutline {
+                    OutlineSidebar(info: model.info) { model.jumpToHeading($0) }
+                    Divider()
+                }
+                SplitContainer(editorView: model.editor.view, previewView: model.preview.view,
+                               mode: model.viewMode, sidebarVisible: showOutline)
+            }
+            if showStatusBar {
+                Divider()
+                StatusBar(info: model.info)
+            }
+        }
+        .frame(minWidth: showOutline ? 521 + OutlineSidebar.width : 520, minHeight: 320)
+        .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { showOutline.toggle() } label: { Label("Outline", systemImage: "sidebar.left") }
+                        .help(showOutline ? "Hide Outline (⌃⌘S)" : "Show Outline (⌃⌘S)")
+                }
                 ToolbarItem(placement: .principal) {
                     Picker("View", selection: modeBinding) {
                         Label("Editor", systemImage: "text.alignleft").tag(ViewMode.editor)
@@ -37,6 +57,7 @@ struct ContentView: View {
                 model.applySpellChecking(spellChecking)
                 model.editor.setEditable(isEditable)
                 model.sync.isEnabled = syncScrolling
+                model.applyReadingSettings(Preferences.decodeReadingSettings(readingJSON))
                 model.viewModeDidChange(model.viewMode)
             }
             .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
@@ -46,6 +67,7 @@ struct ContentView: View {
                 storedMode = newMode.rawValue
                 model.viewModeDidChange(newMode)
             }
+            .onChange(of: readingJSON) { _, newValue in model.applyReadingSettings(Preferences.decodeReadingSettings(newValue)) }
             .onChange(of: fontSize) { _, newValue in model.applyFontSize(newValue) }
             .onChange(of: spellChecking) { _, newValue in model.applySpellChecking(newValue) }
             .onChange(of: syncScrolling) { _, newValue in model.applySyncScrolling(newValue) }

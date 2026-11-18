@@ -7,12 +7,32 @@ enum Preferences {
     static let fontSize = "editorFontSize"              // Double, points
     static let syncScrolling = "syncScrolling"          // Bool
     static let spellChecking = "spellChecking"          // Bool
+    static let showOutline = "showOutline"              // Bool
+    static let showStatusBar = "showStatusBar"          // Bool
+    static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
 
     static let defaultViewModeDefault = ViewMode.split.rawValue
     static let fontSizeDefault: Double = 14
     static let fontSizeRange: ClosedRange<Double> = 11...24
     static let syncScrollingDefault = true
     static let spellCheckingDefault = false
+    static let showOutlineDefault = false
+    static let showStatusBarDefault = true
+    static let readingSettingsDefault = encodeReadingSettings(.default)
+
+    /// Decodes the stored JSON; anything unreadable falls back to the defaults.
+    static func decodeReadingSettings(_ json: String) -> ReadingSettings {
+        guard let data = json.data(using: .utf8),
+              let settings = try? JSONDecoder().decode(ReadingSettings.self, from: data) else { return .default }
+        return settings
+    }
+
+    static func encodeReadingSettings(_ settings: ReadingSettings) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(settings) else { return "{}" }
+        return String(decoding: data, as: UTF8.self)
+    }
 
     static func clampFontSize(_ size: Double) -> Double {
         min(max(size, fontSizeRange.lowerBound), fontSizeRange.upperBound)

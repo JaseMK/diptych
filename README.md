@@ -8,6 +8,19 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 
+New in 1.1:
+
+- **Outline sidebar** of the document's headings (⌃⌘S). Click a heading to jump both panes to it; the current section is highlighted as you scroll.
+- **Status bar** (View ▸ Show/Hide Status Bar) with words, characters and reading time, plus the same counts for the selection.
+- **Reloads automatically** when another program changes the open file, as long as you have no unsaved edits. Unsaved edits are never discarded.
+- **Copy as Rich Text** (⌥⇧⌘C) puts the selection, or the whole document, on the clipboard as HTML and RTF.
+- **Format menu**: Link (⌘K), Heading 1–6 and Paragraph (⌥⌘1–6, ⌥⌘0), Tidy Table (⌥⌘T). Paste a URL over a selection to make a link; paste or drop an image to save it beside the document.
+- **Preview extras**: Mermaid diagrams, KaTeX maths, GitHub-style callouts (`> [!NOTE]`), YAML front matter shown as a table.
+- **Reading settings** for the preview in Settings: font (System, Serif, Monospaced), text width and theme (Automatic, Light, Dark, Sepia).
+- Tab and Shift-Tab indent and outdent a whole list item.
+
+Not included: a Quick Look extension and a `diptych` command-line tool.
+
 ## Requirements
 
 - macOS 15 Sequoia or later, Apple Silicon.
@@ -46,11 +59,16 @@ click **Change All…**.
 | ⌘1 / ⌘2 / ⌘3 | Editor only / Split / Preview only |
 | ⌘+ / ⌘− / ⌘0 | Bigger / Smaller / Actual size |
 | ⌘B / ⌘I | Bold / Italic (wraps the selection in `**` / `*`) |
+| ⌘K | Link |
+| ⌥⌘1 – ⌥⌘6 / ⌥⌘0 | Heading 1–6 / Paragraph |
+| ⌥⌘T | Tidy the table around the cursor |
+| ⌥⇧⌘C | Copy as Rich Text |
+| ⌃⌘S | Show / Hide Outline |
 | ⌘F | Find in the editor |
 | ⌘, | Settings |
 
 Settings cover the default view mode for newly opened files, editor font size (11–24 pt),
-scroll sync, and spell checking. Each window remembers its own view mode.
+scroll sync, spell checking, and the preview's font, width and theme. Each window remembers its own view mode.
 
 ## Project layout
 

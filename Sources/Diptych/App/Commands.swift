@@ -8,6 +8,10 @@ struct DiptychCommands: Commands {
     @FocusedObject private var model: WindowModel?
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
+    @AppStorage(Preferences.showOutline) private var showOutline = Preferences.showOutlineDefault
+    @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
+
+    private var editingDisabled: Bool { model == nil || model?.viewMode == .preview }
 
     var body: some Commands {
         // File ▸ Export / Print
@@ -39,6 +43,10 @@ struct DiptychCommands: Commands {
             Divider()
             Toggle("Sync Scrolling", isOn: $syncScrolling)
             Divider()
+            Button(showOutline ? "Hide Outline" : "Show Outline") { showOutline.toggle() }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+            Button(showStatusBar ? "Hide Status Bar" : "Show Status Bar") { showStatusBar.toggle() }
+            Divider()
             Button("Bigger") { fontSize = Preferences.clampFontSize(fontSize + 1) }
                 .keyboardShortcut("+", modifiers: .command)
                 .disabled(fontSize >= Preferences.fontSizeRange.upperBound)
@@ -49,6 +57,13 @@ struct DiptychCommands: Commands {
                 .keyboardShortcut("0", modifiers: .command)
                 .disabled(fontSize == Preferences.fontSizeDefault)
             Divider()
+        }
+
+        // Edit ▸ Copy as Rich Text
+        CommandGroup(after: .pasteboard) {
+            Button("Copy as Rich Text") { model?.copyAsRichText() }
+                .keyboardShortcut("c", modifiers: [.command, .option, .shift])
+                .disabled(model == nil)
         }
 
         // Edit ▸ Find (SwiftUI apps don't get the standard Find items; NSTextView's find bar needs them)
@@ -76,6 +91,23 @@ struct DiptychCommands: Commands {
             Button("Italic") { model?.toggleEmphasis(marker: "*") }
                 .keyboardShortcut("i", modifiers: .command)
                 .disabled(model == nil || model?.viewMode == .preview)
+            Button("Link…") { model?.insertLink() }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(editingDisabled)
+            Divider()
+            Menu("Heading") {
+                Button("Paragraph") { model?.setHeading(level: 0) }
+                    .keyboardShortcut("0", modifiers: [.command, .option])
+                ForEach(1...6, id: \.self) { level in
+                    Button("Heading \(level)") { model?.setHeading(level: level) }
+                        .keyboardShortcut(KeyEquivalent(Character(String(level))), modifiers: [.command, .option])
+                }
+            }
+            .disabled(editingDisabled)
+            Divider()
+            Button("Tidy Table") { model?.tidyTable() }
+                .keyboardShortcut("t", modifiers: [.command, .option])
+                .disabled(editingDisabled)
         }
     }
 }
