@@ -87,6 +87,13 @@ enum Exporter {
         }
         defer { offscreen?.close() }
 
+        // Printing is always light: have the page re-draw Mermaid diagrams with the light theme first
+        // (and put them back afterwards in the live view). Failures are harmless.
+        _ = try? await target.callAsyncJavaScript("return await Diptych.preparePrint()", contentWorld: .page)
+        defer {
+            if canUseLive { live.evaluateJavaScript("Diptych.endPrint()", completionHandler: nil) }
+        }
+
         let operation = target.printOperation(with: info)
         operation.showsPrintPanel = showsPanel
         operation.showsProgressPanel = false

@@ -70,10 +70,179 @@
     return { front: inner, body: "\n".repeat(newlines) + src.slice(m[0].length), lines };
   }
 
+  // ---------------------------------------------------------------------------------------------
+  // YAML front matter (a deliberately small subset)
+  // ---------------------------------------------------------------------------------------------
+
+  /** Unquote a YAML scalar. Returns undefined when it cannot be understood. */
+  function yamlScalar(raw) {
+    let v = raw.trim();
+    if (v === "") return "";
+    const q = v[0];
+    if (q === '"') {
+      const m = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(v);
+      if (!m) return undefined;
+      return m[1].replace(/\\(["\\\/nt]|u[0-9a-fA-F]{4})/g, (_, c) =>
+        c === "n" ? "\n" : c === "t" ? "\t" : c[0] === "u" ? String.fromCharCode(parseInt(c.slice(1), 16)) : c);
+    }
+    if (q === "'") {
+      const m = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(v);
+      return m ? m[1].replace(/''/g, "'") : undefined;
+    }
+    if (/^[&*!%@`|>{\[]/.test(v)) return undefined; // anchors, tags, flow collections, block scalars
+    v = v.replace(/\s+#.*$/, "");
+    return v.trim();
+  }
+
+  /** `[a, "b c", 'd']` -> array of scalars, or undefined. */
+  function yamlFlowList(raw) {
+    const v = raw.trim().replace(/\s+#.*$/, "");
+    if (v[0] !== "[" || v[v.length - 1] !== "]") return undefined;
+    const inner = v.slice(1, -1);
+    const items = [];
+    let cur = "", quote = "";
+    for (let i = 0; i < inner.length; i++) {
+      const c = inner[i];
+      if (quote) {
+        cur += c;
+        if (c === "\\" && quote === '"') { cur += inner[++i] || ""; } else if (c === quote) quote = "";
+      } else if (c === '"' || c === "'") { quote = c; cur += c; }
+      else if (c === "[" || c === "{") return undefined;
+      else if (c === ",") { items.push(cur); cur = ""; }
+      else cur += c;
+    }
+    if (quote) return undefined;
+    if (cur.trim() !== "" || items.length) items.push(cur);
+    const out = [];
+    for (const it of items) {
+      if (it.trim() === "" && items.length === 1) continue;
+      const s = yamlScalar(it);
+      if (s === undefined) return undefined;
+      out.push(s);
+    }
+    return out;
+  }
+
+  const YAML_KEY_RE = /^((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[A-Za-z0-9_$@][^:#\n]*?))[ \t]*:(?:[ \t]+(.*))?$/;
+
+  /**
+   * Parse the supported subset of YAML: `key: scalar`, quoted strings, `key: [a, b]`, block lists
+   * (`- item`), block scalars (`|`, `>`), and one level of nested `key: value` maps. Returns
+   * `[{key, value}]` where value is a string, `{list: [...]}` or `{map: [{key, value}]}`, or null when
+   * anything else is met (the caller falls back to the highlighted source).
+   */
+  function parseFrontMatter(text) {
+    const lines = String(text).split(/\r?\n/);
+    if (lines.some((l) => /^ *\t/.test(l))) return null;
+    const blank = (l) => /^\s*(#.*)?$/.test(l);
+    const empty = (l) => !/\S/.test(l);
+    const indentOf = (l) => /^ */.exec(l)[0].length;
+    const isItem = (l, ind) => /^-(\s|$)/.test(l.slice(ind));
+
+    // Parses the value of a key whose line has just been read; `i` is the next line's index and
+    // `baseIndent` the key's own indent. Returns {value, next} or null.
+    function parseValue(rest, i, baseIndent, nested) {
+      const t = rest === undefined ? "" : rest.trim();
+      if (t !== "" && t[0] !== "#") {
+        if (/^[|>][+-]?\s*(#.*)?$/.test(t)) {
+          const folded = t[0] === ">";
+          const chunk = [];
+          let j = i, bi = -1;
+          while (j < lines.length && (empty(lines[j]) || indentOf(lines[j]) > baseIndent)) {
+            if (!empty(lines[j]) && bi < 0) bi = indentOf(lines[j]);
+            chunk.push(empty(lines[j]) ? "" : lines[j].slice(Math.min(bi, indentOf(lines[j]))));
+            j++;
+          }
+          while (chunk.length && chunk[chunk.length - 1] === "") chunk.pop();
+          const value = folded ? chunk.join("\n").replace(/([^\n])\n(?=[^\n])/g, "$1 ").replace(/\n\n/g, "\n") : chunk.join("\n");
+          return { value, next: j };
+        }
+        if (t[0] === "[") {
+          const l = yamlFlowList(t);
+          return l === undefined ? null : { value: { list: l }, next: i };
+        }
+        const s = yamlScalar(rest);
+        return s === undefined ? null : { value: s, next: i };
+      }
+      // No inline value: children follow (indented deeper, or "- " items at the key's own indent).
+      let j = i;
+      while (j < lines.length && blank(lines[j])) j++;
+      if (j >= lines.length) return { value: "", next: i };
+      const ind = indentOf(lines[j]);
+      const item = isItem(lines[j], ind);
+      if (!(ind > baseIndent || (item && ind === baseIndent && !nested))) return { value: "", next: i };
+      if (item) {
+        const list = [];
+        while (j < lines.length) {
+          if (blank(lines[j])) { j++; continue; }
+          if (indentOf(lines[j]) !== ind || !isItem(lines[j], ind)) break;
+          const text = lines[j].slice(ind + 1).trim();
+          const s = yamlScalar(text);
+          if (s === undefined || (!/^["']/.test(text) && YAML_KEY_RE.test(text))) return null;
+          list.push(s);
+          j++;
+        }
+        return { value: { list }, next: j };
+      }
+      if (nested) return null; // only one level of nesting
+      const map = [];
+      while (j < lines.length) {
+        if (blank(lines[j])) { j++; continue; }
+        if (indentOf(lines[j]) !== ind) break;
+        const m = YAML_KEY_RE.exec(lines[j].slice(ind));
+        if (!m) return null;
+        const key = yamlScalar(m[1]);
+        if (key === undefined) return null;
+        const r = parseValue(m[2], j + 1, ind, true);
+        if (!r) return null;
+        map.push({ key, value: r.value });
+        j = r.next;
+      }
+      return map.length ? { value: { map }, next: j } : null;
+    }
+
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (blank(lines[i])) { i++; continue; }
+      if (indentOf(lines[i]) !== 0) return null;
+      const m = YAML_KEY_RE.exec(lines[i]);
+      if (!m) return null;
+      const key = yamlScalar(m[1]);
+      if (key === undefined) return null;
+      const r = parseValue(m[2], i + 1, 0, false);
+      if (!r) return null;
+      out.push({ key, value: r.value });
+      i = r.next;
+    }
+    return out.length ? out : null;
+  }
+
+  function frontMatterValueHtml(v) {
+    if (typeof v === "string") return escapeHtml(v);
+    if (v.list) return v.list.map((x) => `<span class="fm-tag">${escapeHtml(x)}</span>`).join(" ");
+    return `<table class="fm-nested"><tbody>${v.map.map((e) => `<tr><th scope="row">${escapeHtml(e.key)}</th><td>${frontMatterValueHtml(e.value)}</td></tr>`).join("")}</tbody></table>`;
+  }
+
+  function frontMatterTableHtml(rows) {
+    const body = rows.map((e) => `<tr><th scope="row">${escapeHtml(e.key)}</th><td>${frontMatterValueHtml(e.value)}</td></tr>`).join("");
+    return `<table class="front-matter-table"><tbody>${body}</tbody></table>`;
+  }
+
+  // GitHub's Octicons (16px) for the callout titles.
+  const CALLOUT_ICONS = {
+    note: "M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z",
+    tip: "M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z",
+    important: "M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z",
+    warning: "M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z",
+    caution: "M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z",
+  };
+  const CALLOUT_TITLES = { note: "Note", tip: "Tip", important: "Important", warning: "Warning", caution: "Caution" };
+
   /**
    * Build a renderer. All dependencies are injected so this works in Node (vm-loaded UMD files)
    * and in the browser.
-   *   deps: { markdownit, footnote, taskLists, anchor, hljs, sanitize? }
+   *   deps: { markdownit, footnote, taskLists, anchor, hljs, katex?, texmath?, sanitize? }
    * Returns { md, renderBody(markdown, opts), renderForExport(markdown) } where opts is
    *   { lines: bool (data-line-*), rewrite: bool (URL rewriting), frontMatter: bool }.
    * `sanitize(html) -> html` is optional (DOMPurify in the browser).
@@ -115,6 +284,22 @@
 
     const md = markdownit({ html: true, linkify: true, typographer: false });
 
+    // --- Maths (KaTeX through markdown-it-texmath; rendering is ours) ---------------------------
+    const katex = deps.katex && (deps.katex.renderToString ? deps.katex : (deps.katex.default || null));
+    // "htmlAndMathml" for the live preview (needs katex.css + fonts); "mathml" for export.
+    let mathOutput = "htmlAndMathml";
+    const mathEngine = {
+      renderToString(tex, o) {
+        const out = katex.renderToString(tex, Object.assign({}, o, { output: mathOutput, throwOnError: false, strict: "ignore", trust: false }));
+        // The TeX source annotation is dropped: the sanitiser removes <semantics>/<annotation> but would
+        // leave the TeX as stray text inside <math>.
+        return out.indexOf("<annotation") < 0 ? out : out.replace(/<annotation[^>]*>[\s\S]*?<\/annotation>/g, "").replace(/<\/?semantics>/g, "");
+      },
+    };
+    function renderMath(tex, display) {
+      try { return mathEngine.renderToString(tex, { displayMode: display }); } catch (e) { return escapeHtml(tex); }
+    }
+
     // markdown-it rejects file: links/images by default; we rewrite them instead.
     // javascript:, vbscript: and non-image data: stay blocked.
     const origValidate = md.validateLink;
@@ -128,12 +313,60 @@
     if (deps.footnote) md.use(pick(deps.footnote));
     if (deps.taskLists) md.use(pick(deps.taskLists), { enabled: false, label: false });
     if (deps.anchor) md.use(pick(deps.anchor), { slugify, tabIndex: false });
+    const texmath = deps.texmath ? pick(deps.texmath) : null;
+    if (katex && texmath) {
+      texmath.katex = mathEngine;
+      md.use(texmath, { engine: mathEngine, delimiters: ["dollars"] });
+      const R = md.renderer.rules;
+      R.math_inline = (t, i) => renderMath(t[i].content, false);
+      R.math_inline_double = (t, i) => renderMath(t[i].content, true);
+      R.math_block = (t, i, o, e, slf) => `<div class="math-block"${slf.renderAttrs(t[i])}>${renderMath(t[i].content, true)}</div>\n`;
+      R.math_block_eqno = (t, i, o, e, slf) =>
+        `<div class="math-block"${slf.renderAttrs(t[i])}>${renderMath(t[i].content, true)}<span class="eqno">(${escapeHtml(t[i].info || "")})</span></div>\n`;
+    }
+
+    // --- GitHub-style callouts: > [!NOTE] ... --------------------------------------------------
+    // An unknown [!X] stays an ordinary blockquote. The marker must be alone on the first line.
+    md.core.ruler.push("diptych_callouts", function (state) {
+      const toks = state.tokens;
+      for (let i = 0; i < toks.length - 2; i++) {
+        const bq = toks[i];
+        if (bq.type !== "blockquote_open") continue;
+        const p = toks[i + 1], inl = toks[i + 2];
+        if (p.type !== "paragraph_open" || inl.type !== "inline" || !inl.children || !inl.children.length) continue;
+        const m = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/i.exec(inl.content);
+        if (!m) continue;
+        const rest = inl.content.slice(m[0].length);
+        if (!/^[ \t]*(?:\n|$)/.test(rest)) continue;
+        const ch = inl.children;
+        let k = 0;
+        while (k < ch.length && ch[k].type !== "softbreak" && ch[k].type !== "hardbreak") k++;
+        if (!ch.slice(0, k).every((c) => c.type === "text")) continue;
+        const type = m[1].toLowerCase();
+        ch.splice(0, k + 1);
+        inl.content = rest.replace(/^[ \t]*\n?/, "");
+        bq.attrJoin("class", "callout callout-" + type);
+        bq.attrSet("data-callout", type);
+        const title = new state.Token("html_block", "", 0);
+        title.block = true;
+        title.content = `<p class="callout-title"><svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${CALLOUT_ICONS[type]}"></path></svg>${CALLOUT_TITLES[type]}</p>\n`;
+        if (ch.length === 0 && toks[i + 3] && toks[i + 3].type === "paragraph_close") toks.splice(i + 1, 3, title);
+        else toks.splice(i + 1, 0, title);
+      }
+    });
 
     // Fenced / indented code: render our own <pre> so line attributes and hljs classes land on it.
     function renderFence(tokens, idx, options, env, slf) {
       const token = tokens[idx];
       const info = token.type === "fence" ? token.info.trim() : "";
       const lang = info.split(/\s+/g)[0] || "";
+      if (token.type === "fence" && lang.toLowerCase() === "mermaid") {
+        // Placeholder: the browser runtime swaps in the rendered SVG (or leaves this source visible).
+        return `<div class="mermaid-block"${slf.renderAttrs(token)}><pre class="mermaid-source"><code>${escapeHtml(token.content)}</code></pre></div>\n`;
+      }
+      if (token.type === "fence" && lang.toLowerCase() === "math" && katex) {
+        return `<div class="math-block"${slf.renderAttrs(token)}>${renderMath(token.content, true)}</div>\n`;
+      }
       const r = token.type === "fence" ? highlight(token.content, lang, env.autoDetect !== false) : { html: escapeHtml(token.content), lang: "", hl: false };
       const cls = [];
       if (r.hl) cls.push("hljs");
@@ -172,13 +405,18 @@
     const sanitize = deps.sanitize || ((h) => h);
 
     function frontMatterHtml(front, lines, withLines) {
-      const r = highlight(front, "yaml", true);
       const attrs = withLines ? ` data-line-start="0" data-line-end="${lines}"` : "";
+      let rows = null;
+      try { rows = parseFrontMatter(front); } catch (e) { rows = null; }
+      if (rows) return `<div class="front-matter front-matter-parsed"${attrs}>${frontMatterTableHtml(rows)}</div>\n`;
+      const r = highlight(front, "yaml", true);
       return `<div class="front-matter"${attrs}><pre><code class="${r.hl ? "hljs " : ""}language-yaml">${r.html}</code></pre></div>\n`;
     }
 
     function renderBody(markdown, opts) {
       const o = Object.assign({ lines: true, rewrite: true, frontMatter: true }, opts);
+      mathOutput = o.mathml ? "mathml" : "htmlAndMathml";
+      if (texmath) texmath.katex = mathEngine; // the engine is module-global in markdown-it-texmath
       const fm = splitFrontMatter(String(markdown));
       const autoDetect = fm.body.length <= AUTO_DETECT_MAX_DOC;
       let html = md.render(fm.body, { lines: o.lines, rewrite: o.rewrite, autoDetect });
@@ -194,7 +432,7 @@
       _hlCache: hlCache,
       /** Sanitised, highlighted body HTML with original URLs and no data-line-* attributes. */
       renderForExport(markdown) {
-        return renderBody(markdown, { lines: false, rewrite: false, frontMatter: false });
+        return renderBody(markdown, { lines: false, rewrite: false, frontMatter: false, mathml: true });
       },
     };
   }
@@ -325,7 +563,7 @@
     return out.join(", ");
   }
 
-  const core = { monotonicIndices, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, slugify, lineToOffset, offsetToLine };
+  const core = { monotonicIndices, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -345,6 +583,9 @@
     base.href = "diptych://doc/";
     document.head.appendChild(base);
   }
+
+  // Absolute URL of this script's folder: lazy assets must not resolve against <base href="diptych://doc/">.
+  const SCRIPT_BASE = document.currentScript && document.currentScript.src ? new URL(".", document.currentScript.src).href : "";
 
   const content = document.getElementById("content");
   const scroller = () => document.scrollingElement || document.documentElement;
@@ -385,6 +626,8 @@
       taskLists: window.markdownitTaskLists,
       anchor: window.markdownItAnchor,
       hljs: window.hljs,
+      katex: window.katex,
+      texmath: window.texmath,
       sanitize,
       sanitizeFragment: purify ? sanitizeFragment : null,
     });
@@ -525,6 +768,184 @@
     invalidate();
   }
 
+  // --- Mermaid (lazy) ----------------------------------------------------------------------------
+  // The page only loads vendor/mermaid.min.js when a document has a ```mermaid fence. Rendered SVG is
+  // cached by theme + source, so typing elsewhere never re-renders a diagram, and cached diagrams are
+  // swapped in synchronously (no height jump). Jobs run one at a time and skip stale blocks.
+  const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  let printMode = false;
+
+  function mermaidTheme() {
+    if (printMode) return "default";
+    const t = document.documentElement.getAttribute("data-theme");
+    if (t === "sepia") return "neutral";
+    if (t === "light") return "default";
+    if (t === "dark") return "dark";
+    return darkQuery && darkQuery.matches ? "dark" : "default";
+  }
+
+  let mermaidLoading = null;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    if (!mermaidLoading) {
+      mermaidLoading = new Promise(function (resolve, reject) {
+        const s = document.createElement("script");
+        s.src = SCRIPT_BASE + "vendor/mermaid.min.js";
+        s.onload = function () { window.mermaid ? resolve(window.mermaid) : reject(new Error("Mermaid did not initialise.")); };
+        s.onerror = function () { mermaidLoading = null; reject(new Error("Could not load Mermaid.")); };
+        document.head.appendChild(s);
+      });
+    }
+    return mermaidLoading;
+  }
+
+  const SVG_CACHE_MAX = 300;
+  const svgCache = new Map(); // key -> { svg } | { error }
+  let mermaidCfg = "";
+  let mermaidSeq = 0;
+  let mermaidQueue = Promise.resolve();
+
+  /** Remove anything executable from mermaid's SVG (it already sanitises labels in "strict" mode). */
+  function scrubSvg(svg) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = svg;
+    for (const el of tpl.content.querySelectorAll("script, iframe, object, embed")) el.remove();
+    for (const el of tpl.content.querySelectorAll("*")) {
+      for (const a of Array.from(el.attributes)) {
+        const n = a.name.toLowerCase();
+        if (n.startsWith("on") || ((n === "href" || n === "xlink:href") && /^\s*(javascript|data|vbscript):/i.test(a.value))) el.removeAttribute(a.name);
+      }
+    }
+    return tpl.innerHTML;
+  }
+
+  /** Render `src` to an SVG string. Serialised; resolves { svg } or { error }. */
+  function mermaidSvg(src, theme, htmlLabels, isStale) {
+    const key = theme + "\u0000" + (htmlLabels ? "h" : "s") + "\u0000" + src;
+    const hit = svgCache.get(key);
+    if (hit) return Promise.resolve(hit);
+    const job = mermaidQueue.then(async function () {
+      const again = svgCache.get(key);
+      if (again) return again;
+      if (isStale && isStale()) return null;
+      const mermaid = await loadMermaid();
+      const cfg = theme + "|" + htmlLabels;
+      if (cfg !== mermaidCfg) {
+        mermaid.initialize({
+          startOnLoad: false, securityLevel: "strict", theme, suppressErrorRendering: true,
+          htmlLabels, flowchart: { htmlLabels }, fontFamily: '-apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif',
+        });
+        mermaidCfg = cfg;
+      }
+      const id = "dt-mmd-" + (++mermaidSeq);
+      let res;
+      try {
+        const out = await mermaid.render(id, src);
+        res = { svg: scrubSvg(out.svg) };
+      } catch (e) {
+        res = { error: String((e && (e.message || e.str)) || e).replace(/^\s+|\s+$/g, "") };
+      }
+      for (const stray of [document.getElementById(id), document.getElementById("d" + id)]) if (stray) stray.remove();
+      if (svgCache.size >= SVG_CACHE_MAX) svgCache.clear();
+      svgCache.set(key, res);
+      return res;
+    });
+    mermaidQueue = job.catch(function () { /* keep the chain alive */ });
+    return job;
+  }
+
+  function mermaidBlockHtml(res) {
+    if (res.svg) return res.svg;
+    return '<div class="mermaid-error"><strong>Mermaid diagram error</strong><pre>' + escapeHtml(res.error) + "</pre></div>";
+  }
+
+  /** Apply rendered output to a block element. */
+  function fillMermaidBlock(el, res) {
+    el.classList.remove("mermaid-pending");
+    el.classList.toggle("mermaid-failed", !res.svg);
+    el.classList.add("mermaid-rendered");
+    el.innerHTML = mermaidBlockHtml(res);
+  }
+
+  /**
+   * Render the diagrams under `root` (a fragment before it is attached, or the live content).
+   * Cached ones are filled in synchronously; the rest asynchronously. Returns a promise that
+   * settles when all are done.
+   */
+  function processMermaid(root) {
+    const els = Array.from(root.querySelectorAll(".mermaid-block"));
+    if (!els.length) return Promise.resolve();
+    const theme = mermaidTheme();
+    const pending = [];
+    for (const el of els) {
+      if (el.__mermaidSrc === undefined) {
+        const code = el.querySelector("pre");
+        el.__mermaidSrc = code ? code.textContent.replace(/\n$/, "") : "";
+      }
+      const src = el.__mermaidSrc;
+      const hit = svgCache.get(theme + "\u0000h\u0000" + src);
+      if (hit) { fillMermaidBlock(el, hit); continue; }
+      el.classList.add("mermaid-pending");
+      pending.push(el);
+    }
+    return Promise.all(pending.map(function (el) {
+      const src = el.__mermaidSrc;
+      return mermaidSvg(src, theme, true, function () { return !el.isConnected || el.__mermaidSrc !== src; })
+        .then(function (res) {
+          if (!res || !el.isConnected || el.__mermaidSrc !== src || mermaidTheme() !== theme) return;
+          fillMermaidBlock(el, res);
+          layoutChanged();
+        }, function (err) {
+          if (!el.isConnected) return;
+          fillMermaidBlock(el, { error: String(err && err.message || err) });
+          layoutChanged();
+        });
+    }));
+  }
+
+  /** Re-render every diagram in the page (theme change, print preparation). */
+  function rethemeMermaid() {
+    return processMermaid(content);
+  }
+  if (darkQuery) {
+    const onScheme = function () { rethemeMermaid(); };
+    darkQuery.addEventListener ? darkQuery.addEventListener("change", onScheme) : darkQuery.addListener(onScheme);
+  }
+
+  /** Self-contained export: diagrams become inline SVG (light theme, no foreignObject). */
+  async function inlineMermaidForExport(html) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = html;
+    const els = Array.from(tpl.content.querySelectorAll(".mermaid-block"));
+    for (const el of els) {
+      const pre = el.querySelector("pre");
+      const src = pre ? pre.textContent.replace(/\n$/, "") : "";
+      let res;
+      try { res = await mermaidSvg(src, "default", false, null); } catch (e) { res = { error: String(e && e.message || e) }; }
+      if (!res) continue;
+      el.classList.add("mermaid-rendered", "mermaid-static");
+      el.innerHTML = mermaidBlockHtml(res);
+    }
+    return tpl.innerHTML;
+  }
+
+  // --- Reading settings --------------------------------------------------------------------------
+  const READING = {
+    font: ["system", "serif", "mono"],
+    width: ["narrow", "medium", "wide", "full"],
+    theme: ["auto", "light", "dark", "sepia"],
+  };
+  function applyReadingSettings(s) {
+    const root = document.documentElement;
+    const prevTheme = mermaidTheme();
+    for (const k of ["font", "width", "theme"]) {
+      const v = s && READING[k].includes(s[k]) ? s[k] : READING[k][k === "width" ? 1 : 0];
+      root.setAttribute("data-" + k, v);
+    }
+    if (mermaidTheme() !== prevTheme) rethemeMermaid();
+    layoutChanged();
+  }
+
   // --- Public API ------------------------------------------------------------------------------
   let lastMarkdown = null;
 
@@ -553,6 +974,7 @@
             node = tpl.content;
           }
           rewriteDom(node);
+          processMermaid(node); // cached diagrams are filled in now; the rest finish asynchronously
           content.replaceChildren(node);
           totalLines = countLines(src);
           lastMarkdown = markdown;
@@ -572,6 +994,22 @@
       post({ type: "rendered" });
     },
 
+    /** Reading settings: {font, width, theme}. Attributes on <html> that preview.css keys off. */
+    setReadingSettings(settings) {
+      try { applyReadingSettings(settings); } catch (e) { console.error("Diptych.setReadingSettings failed", e); }
+    },
+
+    /** Printing is always light: re-render diagrams with the light theme, then restore afterwards. */
+    async preparePrint() {
+      printMode = true;
+      try { await rethemeMermaid(); } catch (e) { console.error("Diptych.preparePrint failed", e); }
+      return true;
+    },
+    endPrint() {
+      printMode = false;
+      try { rethemeMermaid(); } catch (e) { console.error("Diptych.endPrint failed", e); }
+    },
+
     scrollToLine(line) {
       try {
         const l = Number(line);
@@ -581,10 +1019,13 @@
       } catch (e) { console.error("Diptych.scrollToLine failed", e); }
     },
 
+    /** Self-contained body HTML. A string, or a Promise of one when the document has diagrams. */
     renderForExport(markdown) {
       try {
         if (!renderer) throw new Error("Renderer failed to initialise.");
-        return renderer.renderForExport(String(markdown == null ? "" : markdown));
+        const html = renderer.renderForExport(String(markdown == null ? "" : markdown));
+        if (html.indexOf("mermaid-block") < 0) return html;
+        return inlineMermaidForExport(html).catch(function (e) { console.error("Diptych: diagram export failed", e); return html; });
       } catch (e) {
         console.error("Diptych.renderForExport failed", e);
         return '<div class="render-error"><strong>Could not render this document.</strong></div>';
