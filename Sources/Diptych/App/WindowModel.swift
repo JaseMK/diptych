@@ -1,6 +1,7 @@
 // Owns the per-window controllers (PLAN.md §2, decision 5).
 import SwiftUI
 import AppKit
+import QuartzCore
 import DiptychCore
 
 @MainActor
@@ -29,9 +30,23 @@ final class WindowModel: ObservableObject {
         }
     }
 
+    private var lastUndoRedoTime: CFTimeInterval = 0
+    private var undoObservers: [NSObjectProtocol] = []
+
+    private func observeUndoManager() {
+        guard undoObservers.isEmpty, let um = editor.undoManager else { return }
+        for name in [NSNotification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange,
+                     .NSUndoManagerWillUndoChange, .NSUndoManagerWillRedoChange] {
+            undoObservers.append(NotificationCenter.default.addObserver(forName: name, object: um, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.lastUndoRedoTime = CACurrentMediaTime() }
+            })
+        }
+    }
+
     /// Called once when the window appears.
     func attach(text: Binding<String>, fileURL: URL?) {
         textBinding = text
+        DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
         self.fileURL = fileURL
         editor.setText(text.wrappedValue)
@@ -39,11 +54,15 @@ final class WindowModel: ObservableObject {
         preview.renderNow(text.wrappedValue)
     }
 
-    /// Called when the document text changes from outside the editor (revert, external reload).
+    /// Called when the document text changes from outside the editor (revert, external reload, or an
+    /// undo/redo action that SwiftUI registered for the document binding).
     func documentTextChanged(_ newText: String) {
         guard newText != lastKnownText else { return }
         lastKnownText = newText
-        editor.setText(newText)
+        // SwiftUI delivers onChange after the undo/redo has finished, so check for a recent one rather
+        // than `isUndoing`; clearing the history then would wipe the rest of the undo stack.
+        let fromUndoRedo = CACurrentMediaTime() - lastUndoRedoTime < 1.0
+        editor.setText(newText, clearingUndo: !fromUndoRedo)
         preview.renderNow(newText)
     }
 
@@ -73,18 +92,31 @@ final class WindowModel: ObservableObject {
 
     // MARK: View modes
 
+    /// Reading position captured just before a mode change, restored once the panes have re-wrapped.
+    private var positionBeforeModeChange: SourcePosition?
+
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
+        positionBeforeModeChange = editor.currentTopPosition()
         viewMode = mode
     }
 
-    /// Runs after a view-mode change has been applied to the split (and its animation has had time to finish).
+    /// Runs after a view-mode change has been applied to the split. Changing a pane's width re-wraps
+    /// the editor's text while its clip view keeps the same pixel offset, so the top line would drift;
+    /// restore the saved source line on the editor first, then align the preview to it.
     func viewModeDidChange(_ mode: ViewMode) {
         if mode != .preview { editor.focus() }
-        sync.alignPreviewToEditor()
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(350))
-            self?.sync.alignPreviewToEditor()
+        let saved = positionBeforeModeChange ?? editor.currentTopPosition()
+        positionBeforeModeChange = nil
+        let restore = { [weak self] in
+            guard let self else { return }
+            self.editor.scroll(to: saved)
+            self.sync.alignPreviewToEditor()
+        }
+        restore()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))   // after the collapse/expand animation
+            restore()
         }
     }
 

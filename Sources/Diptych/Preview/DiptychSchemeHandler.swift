@@ -31,8 +31,7 @@ final class DiptychSchemeHandler: NSObject, WKURLSchemeHandler {
         }
 
         // Never serve directories (or anything that is not a regular file).
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+        guard (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
               let data = try? Data(contentsOf: fileURL, options: .mappedIfSafe)
         else {
             fail(urlSchemeTask, url: requestURL, status: 404)

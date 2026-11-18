@@ -13,8 +13,8 @@ esac
 die() { echo "build-app: $*" >&2; exit 1; }
 
 # Version: git tag/describe if available, else 0.1.0. Bundle versions must start with a digit.
-VERSION="$(git describe --tags --always 2>/dev/null | sed 's/^v//' || true)"
-VERSION="${VERSION%%-g*}"   # drop the "-N-gSHA" suffix; keep it plain for CFBundleVersion
+# Only real version tags count (not a bare SHA); "1.0.0-3-gabc" (3 commits after v1.0.0) → "1.0.0".
+VERSION="$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null | sed 's/^v//' || true)"
 [[ "$VERSION" =~ '^[0-9]+(\.[0-9]+)*$' ]] || VERSION="0.1.0"
 
 [[ -f App/Info.plist ]] || die "App/Info.plist is missing"

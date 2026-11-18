@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import DiptychCore
 
 /// Menu commands. Window-specific actions reach the active window's WindowModel via @FocusedObject;
@@ -50,14 +51,42 @@ struct DiptychCommands: Commands {
             Divider()
         }
 
+        // Edit ▸ Find (SwiftUI apps don't get the standard Find items; NSTextView's find bar needs them)
+        CommandGroup(after: .textEditing) {
+            Menu("Find") {
+                Button("Find…") { model?.editor.focus(); FindAction.send(.showFindInterface) }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("Find and Replace…") { model?.editor.focus(); FindAction.send(.showReplaceInterface) }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Button("Find Next") { model?.editor.focus(); FindAction.send(.nextMatch) }
+                    .keyboardShortcut("g", modifiers: .command)
+                Button("Find Previous") { model?.editor.focus(); FindAction.send(.previousMatch) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                Button("Use Selection for Find") { model?.editor.focus(); FindAction.send(.setSearchString) }
+                    .keyboardShortcut("e", modifiers: .command)
+            }
+            .disabled(model == nil || model?.viewMode == .preview)
+        }
+
         // Format
         CommandMenu("Format") {
             Button("Bold") { model?.toggleEmphasis(marker: "**") }
                 .keyboardShortcut("b", modifiers: .command)
-                .disabled(model == nil)
+                .disabled(model == nil || model?.viewMode == .preview)
             Button("Italic") { model?.toggleEmphasis(marker: "*") }
                 .keyboardShortcut("i", modifiers: .command)
-                .disabled(model == nil)
+                .disabled(model == nil || model?.viewMode == .preview)
         }
+    }
+}
+
+/// Sends a text-finder action down the responder chain to the focused NSTextView (which has
+/// `usesFindBar` enabled). `performTextFinderAction(_:)` reads the action from the sender's tag.
+@MainActor
+enum FindAction {
+    static func send(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        NSApp.sendAction(#selector(NSResponder.performTextFinderAction(_:)), to: nil, from: item)
     }
 }

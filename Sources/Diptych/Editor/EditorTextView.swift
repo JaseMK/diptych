@@ -7,6 +7,43 @@ import DiptychCore
 /// register undo on the text view's undo manager, fire `textDidChange`, and are coalesced like typing.
 @MainActor
 final class EditorTextView: NSTextView {
+    /// Paints fenced code blocks as full-width bands (one rounded rect per contiguous block) behind
+    /// the text, instead of per-glyph backgrounds that stop at each line's last character.
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        guard let layoutManager, let textContainer, let storage = textStorage, storage.length > 0 else { return }
+        let origin = textContainerOrigin
+        let visibleGlyphs = layoutManager.glyphRange(forBoundingRectWithoutAdditionalLayout: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+        let visibleChars = layoutManager.characterRange(forGlyphRange: visibleGlyphs, actualGlyphRange: nil)
+        guard visibleChars.length > 0 else { return }
+        let inset: CGFloat = 6
+        let x = origin.x + textContainer.lineFragmentPadding - inset
+        let width = textContainer.size.width - 2 * textContainer.lineFragmentPadding + 2 * inset
+        var bands: [(top: CGFloat, bottom: CGFloat)] = []
+        storage.enumerateAttribute(.diptychCodeBlock, in: visibleChars) { value, range, _ in
+            guard value != nil else { return }
+            // Extend to whole lines so the band covers each line's full height.
+            let lines = (storage.string as NSString).lineRange(for: range)
+            let glyphs = layoutManager.glyphRange(forCharacterRange: lines, actualCharacterRange: nil)
+            var top = CGFloat.greatestFiniteMagnitude, bottom = -CGFloat.greatestFiniteMagnitude
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, _, _ in
+                top = min(top, fragment.minY); bottom = max(bottom, fragment.maxY)
+            }
+            guard top < bottom else { return }
+            // Runs of one block can be split (e.g. by newlines no token covers): merge touching bands.
+            if let last = bands.last, top <= last.bottom + 0.5 {
+                bands[bands.count - 1].bottom = max(last.bottom, bottom)
+            } else {
+                bands.append((top, bottom))
+            }
+        }
+        SyntaxStyler.codeBackground.setFill()
+        for band in bands {
+            let r = NSRect(x: x, y: origin.y + band.top, width: width, height: band.bottom - band.top)
+            NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+        }
+    }
+
     static let indentWidth = 4
 
     /// Block state of the line containing a UTF-16 offset; lets Return behave plainly inside code.

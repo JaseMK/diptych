@@ -72,3 +72,41 @@ import Testing
     let d = TextDecoding.decode("# Hi\n".data(using: .utf16)!)
     #expect(d.text == "# Hi\n")
 }
+
+@Test func utf8WithOneStrayByteStaysUTF8() {
+    // Review finding: this used to be "detected" as Windows-1251 and saved back as mojibake.
+    var data = Data("Café — naïve résumé\n".utf8)
+    data.append(0xFF)
+    data.append(contentsOf: Array(" end\n".utf8))
+    let d = TextDecoding.decode(data)
+    #expect(d.encoding == .utf8Lossy)
+    #expect(d.text == "Café — naïve résumé\n\u{FFFD} end\n")
+    #expect(TextDecoding.encode(d.text, as: d.encoding, lineEnding: d.lineEnding) == Data(d.text.utf8))
+}
+
+@Test func latin1RoundTripsInOriginalEncoding() {
+    let original = "Grüße, déjà vu, £5\r\n".data(using: .windowsCP1252)!
+    let d = TextDecoding.decode(original)
+    #expect(d.encoding == .windows1252)
+    #expect(TextDecoding.encode(d.text, as: d.encoding, lineEnding: d.lineEnding) == original)
+}
+
+@Test func windows1252FallsBackToUTF8WhenTextNotRepresentable() {
+    let d = TextDecoding.decode("Café\n".data(using: .windowsCP1252)!)
+    let edited = d.text + "日本\n"
+    #expect(TextDecoding.encode(edited, as: d.encoding, lineEnding: d.lineEnding) == Data(edited.utf8))
+}
+
+@Test func utf16RoundTripsWithBOM() {
+    var original = Data([0xFF, 0xFE])
+    original.append("# Hi\n".data(using: .utf16LittleEndian)!)
+    let d = TextDecoding.decode(original)
+    #expect(d.encoding == .utf16(bigEndian: false))
+    #expect(TextDecoding.encode(d.text, as: d.encoding, lineEnding: d.lineEnding) == original)
+}
+
+@Test func undefinedCP1252BytesFallBackToLatin1() {
+    let d = TextDecoding.decode(Data([0x41, 0x81, 0x42]))
+    #expect(d.encoding == .isoLatin1)
+    #expect(d.text.unicodeScalars.map(\.value) == [0x41, 0x81, 0x42])
+}

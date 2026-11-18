@@ -102,7 +102,7 @@ final class SyntaxStyler {
 
     // MARK: Applying
 
-    private static let styleKeys: [NSAttributedString.Key] = [.backgroundColor, .strikethroughStyle, .obliqueness]
+    private static let styleKeys: [NSAttributedString.Key] = [.backgroundColor, .strikethroughStyle, .obliqueness, .diptychCodeBlock]
 
     /// Resets `range` to the base look and applies `tokens` (outer tokens first) clipped to `range`.
     /// The caller wraps this in `beginEditing()`/`endEditing()` (or runs it inside `didProcessEditing`).
@@ -140,11 +140,15 @@ final class SyntaxStyler {
                     .foregroundColor: Self.codeForeground,
                 ], range: r)
             case .fenceBody:
+                // No per-glyph background (it looked ragged): EditorTextView paints full-width bands
+                // behind every line carrying .diptychCodeBlock.
                 storage.addAttributes([
-                    .backgroundColor: Self.codeBackground,
+                    .diptychCodeBlock: true,
                     .foregroundColor: Self.fenceForeground,
                 ], range: r)
-            case .fenceDelimiter, .horizontalRule, .setextUnderline, .markup:
+            case .fenceDelimiter:
+                storage.addAttributes([.diptychCodeBlock: true, .foregroundColor: Self.dimmed], range: r)
+            case .horizontalRule, .setextUnderline, .markup:
                 storage.addAttribute(.foregroundColor, value: Self.dimmed, range: r)
             case .linkText, .autolink:
                 storage.addAttribute(.foregroundColor, value: Self.linkText, range: r)
@@ -163,4 +167,9 @@ final class SyntaxStyler {
             }
         }
     }
+}
+
+extension NSAttributedString.Key {
+    /// Marks characters inside a fenced code block (delimiters included); drawn as a full-width band.
+    static let diptychCodeBlock = NSAttributedString.Key("DiptychCodeBlock")
 }

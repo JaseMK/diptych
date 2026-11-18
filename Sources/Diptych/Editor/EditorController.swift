@@ -125,8 +125,9 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
 
     /// Replace the text from outside (open, revert). No-op if unchanged. Only the differing middle is
     /// replaced, so selection and scroll position survive as well as they can. Fires no `onTextChange`,
-    /// registers no undo, and clears the undo stack.
-    func setText(_ newText: String) {
+    /// registers no undo, and clears the undo stack unless `clearingUndo` is false (used when the
+    /// change itself came from an undo/redo of the document).
+    func setText(_ newText: String, clearingUndo: Bool = true) {
         let first = !hasLoadedText
         hasLoadedText = true
         let current = storage.string
@@ -162,7 +163,7 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
         }
         textView.typingAttributes = styler.baseAttributes
 
-        clearUndoHistory()
+        if first || clearingUndo { clearUndoHistory() }
         if !first, abs(currentTopPosition().line - top.line) > 0.001 { scroll(to: top) }
         if isLargeDocument { scheduleVisibleStyle() }
     }
@@ -184,6 +185,11 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
             restyle(NSRange(location: 0, length: storage.length), analysis: analysis())
         }
         if hasLoadedText { scroll(to: top) }
+    }
+
+    /// False for locked / read-only documents, so edits can't silently go nowhere.
+    func setEditable(_ editable: Bool) {
+        textView.isEditable = editable
     }
 
     func setSpellChecking(_ enabled: Bool) {
@@ -235,15 +241,27 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
         let index = analysis().lineIndex
         let originY = textView.textContainerOrigin.y
         var targetY = originY
+        /// Real bottom (view coordinates) of the target line, from actual layout.
+        var lineBottom: CGFloat = 0
+        let isLastLine = index.lineCount > 0 && position.line >= Double(index.lineCount - 1)
         if storage.length > 0 || position.line > 0 {
             let line = min(Int(position.line.rounded(.down)), index.lineCount - 1)
             if let g = lineGeometry(line, index) {
                 let fraction = line == Int(position.line.rounded(.down)) ? position.line - Double(line) : 0
                 targetY = originY + g.top + CGFloat(fraction) * (g.bottom - g.top)
+                lineBottom = originY + g.bottom + textView.textContainerInset.height
             }
         }
         // First line sits at the very top, so the inset above it stays when scrolled to line 0.
         if position.line <= 0 { targetY = 0 }
+        // At/after the last line (the preview is scrolled to its very bottom): go to the true end.
+        // Non-contiguous layout only *estimates* the height of text not yet laid out, and the text
+        // view keeps resetting its frame to that estimate, so a clamp would stop short (~1 screen).
+        // Lay out the whole text once (cached afterwards) so the frame is the real height.
+        if isLastLine {
+            layoutManager.ensureLayout(for: textContainer)
+            targetY = max(0, max(textView.frame.height, lineBottom) - clipView.bounds.height)
+        }
         isProgrammaticScroll = true
         let constrained = clipView.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: targetY), size: clipView.bounds.size))
         clipView.scroll(to: NSPoint(x: clipView.bounds.origin.x, y: constrained.origin.y))
@@ -261,7 +279,15 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     private func lineGeometry(_ line: Int, _ index: LineIndex) -> (top: CGFloat, bottom: CGFloat)? {
         let range = index.range(ofLine: line)
         if range.length == 0 {
-            // Empty last line (after a trailing newline) or an empty document.
+            // Empty last line (after a trailing newline) or an empty document. The extra line fragment
+            // only exists once the end of the text has been laid out (layout is non-contiguous).
+            // Measure from the last character's real line fragment: the extra line fragment and
+            // usedRect are only estimates until the whole text has been laid out.
+            if storage.length > 0 {
+                let lastGlyph = layoutManager.glyphIndexForCharacter(at: storage.length - 1)
+                let r = layoutManager.lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil)
+                if r.height > 0 { return (r.maxY, r.maxY + r.height) }
+            }
             let extra = layoutManager.extraLineFragmentRect
             if extra.height > 0 { return (extra.minY, extra.maxY) }
             let used = layoutManager.usedRect(for: textContainer)
@@ -476,10 +502,17 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
 
     // MARK: - Undo
 
+    /// The undo manager edits register on (the window's / document's).
+    var undoManager: UndoManager? { textView.undoManager }
+
     /// Drops undo history that refers to text that no longer exists, so the first ⌘Z after loading a
     /// document can never undo into an empty (or stale) document.
     private func clearUndoHistory() {
-        textView.undoManager?.removeAllActions()
+        guard let undoManager = textView.undoManager else { return }
+        // If the document's text changed *because of* an undo/redo (e.g. an undo action SwiftUI
+        // registered for the document binding), clearing here would wipe the rest of the history.
+        if undoManager.isUndoing || undoManager.isRedoing { return }
+        undoManager.removeAllActions()
         textView.breakUndoCoalescing()
     }
 }

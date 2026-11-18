@@ -112,15 +112,23 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
 
     /// Body HTML for export: sanitised, highlighted, original URLs (Diptych.renderForExport).
     func exportBodyHTML(for markdown: String) async throws -> String {
-        await waitUntilReady()
-        let result = try await webView.evaluateJavaScript("Diptych.renderForExport(\(Self.jsString(markdown)))")
+        guard await waitUntilReady(timeout: .seconds(10)) else { throw CocoaError(.featureUnsupported) }
+        // Arguments are passed natively (no JS literal to build and parse): much cheaper for big documents.
+        let result = try await webView.callAsyncJavaScript(
+            "return Diptych.renderForExport(md)", arguments: ["md": markdown], contentWorld: .page)
         return result as? String ?? ""
     }
 
     // MARK: - Rendering
 
     private func dispatchRender(_ markdown: String) {
-        run("Diptych.render(\(Self.jsString(markdown)))")
+        // callAsyncJavaScript passes the text as a native argument; building a JS string literal for a
+        // 1 MB document cost ~35 ms of main-thread time per render.
+        webView.callAsyncJavaScript("Diptych.render(md)", arguments: ["md": markdown], in: nil, in: .page) { result in
+            #if DEBUG
+            if case .failure(let error) = result { NSLog("Diptych preview render error: \(error.localizedDescription)") }
+            #endif
+        }
     }
 
     private func run(_ script: String) {
@@ -131,9 +139,19 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         }
     }
 
-    private func waitUntilReady() async {
-        guard !isReady else { return }
+    /// Waits for the page's `ready`; false on timeout (e.g. the renderer failed to load).
+    private func waitUntilReady(timeout: Duration) async -> Bool {
+        if isReady { return true }
+        let timeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled, let self else { return }
+            let waiters = self.readyWaiters
+            self.readyWaiters = []
+            for waiter in waiters { waiter.resume() }
+        }
         await withCheckedContinuation { readyWaiters.append($0) }
+        timeoutTask.cancel()
+        return isReady
     }
 
     /// Encodes a Swift string as a safe JavaScript string literal.

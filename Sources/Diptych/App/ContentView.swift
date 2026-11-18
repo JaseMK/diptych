@@ -4,6 +4,7 @@ import DiptychCore
 struct ContentView: View {
     @Binding var document: MarkdownDocument
     let fileURL: URL?
+    let isEditable: Bool
     @StateObject private var model = WindowModel()
 
     /// Per-window view mode; empty until the window picks one (then the Settings default is used).
@@ -34,11 +35,13 @@ struct ContentView: View {
                 model.attach(text: $document.text, fileURL: fileURL)
                 model.applyFontSize(fontSize)
                 model.applySpellChecking(spellChecking)
+                model.editor.setEditable(isEditable)
                 model.sync.isEnabled = syncScrolling
                 model.viewModeDidChange(model.viewMode)
             }
             .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
             .onChange(of: fileURL) { _, newValue in model.fileURLChanged(newValue) }
+            .onChange(of: isEditable) { _, newValue in model.editor.setEditable(newValue) }
             .onChange(of: model.viewMode) { _, newMode in
                 storedMode = newMode.rawValue
                 model.viewModeDidChange(newMode)

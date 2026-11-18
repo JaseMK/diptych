@@ -17,9 +17,13 @@ public enum LineEnding: String, Equatable, Sendable {
 public enum DetectedEncoding: Equatable, Sendable {
     case utf8
     case utf8WithBOM
-    /// Anything the system detector recognised (UTF-16 with BOM, etc.), by raw NSStringEncoding value.
-    case detected(UInt)
+    /// Mostly valid UTF-8 with a few invalid bytes, which were replaced with U+FFFD.
+    case utf8Lossy
+    /// UTF-16 with a byte-order mark.
+    case utf16(bigEndian: Bool)
     case windows1252
+    /// Bytes Windows-1252 leaves undefined were present; every byte maps 1:1.
+    case isoLatin1
 }
 
 /// Result of decoding a file's bytes.
@@ -38,47 +42,81 @@ public struct DecodedText: Equatable, Sendable {
 }
 
 public enum TextDecoding {
-    /// Decodes `data` as UTF-8 (stripping a BOM), then via system encoding detection, then Windows-1252.
+    /// Decodes `data`, in order: UTF-8 (BOM stripped), UTF-16 (BOM required), mostly-valid UTF-8
+    /// (lossy), Windows-1252, ISO Latin-1. Never uses open-ended encoding detection: guessing an
+    /// exotic encoding (e.g. Cyrillic for a UTF-8 file with one stray byte) and saving it back would
+    /// silently corrupt every non-ASCII character.
     public static func decode(_ data: Data) -> DecodedText {
         if data.isEmpty { return DecodedText(text: "", encoding: .utf8, lineEnding: .lf) }
 
-        let bom: [UInt8] = [0xEF, 0xBB, 0xBF]
-        if data.starts(with: bom) {
-            if let s = String(data: Data(data.dropFirst(3)), encoding: .utf8) {
-                return DecodedText(text: s, encoding: .utf8WithBOM, lineEnding: detectLineEnding(s))
-            }
+        func result(_ s: String, _ e: DetectedEncoding) -> DecodedText {
+            DecodedText(text: s, encoding: e, lineEnding: detectLineEnding(s))
+        }
+
+        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
+            if let s = String(data: Data(data.dropFirst(3)), encoding: .utf8) { return result(s, .utf8WithBOM) }
         } else if let s = String(data: data, encoding: .utf8) {
-            return DecodedText(text: s, encoding: .utf8, lineEnding: detectLineEnding(s))
+            return result(s, .utf8)
         }
 
-        // Not valid UTF-8: ask the system, preferring Western encodings for ambiguous 8-bit data.
-        var converted: NSString?
-        var lossy = ObjCBool(false)
-        let raw = NSString.stringEncoding(
-            for: data,
-            encodingOptions: [
-                .suggestedEncodingsKey: [String.Encoding.windowsCP1252.rawValue, String.Encoding.isoLatin1.rawValue],
-                .useOnlySuggestedEncodingsKey: false,
-                .allowLossyKey: false,
-            ],
-            convertedString: &converted,
-            usedLossyConversion: &lossy
-        )
-        if raw != 0, !lossy.boolValue, let s = converted as String? {
-            let enc = String.Encoding(rawValue: raw)
-            if enc == .windowsCP1252 || enc == .isoLatin1 || enc == .macOSRoman {
-                // Western single-byte guesses are all read as Windows-1252, which matches Latin-1 for
-                // printable characters and is what most editors that write these files intend.
-                if let w = String(data: data, encoding: .windowsCP1252) {
-                    return DecodedText(text: w, encoding: .windows1252, lineEnding: detectLineEnding(w))
-                }
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]) {
+            let bigEndian = data.first == 0xFE
+            if let s = String(data: Data(data.dropFirst(2)), encoding: bigEndian ? .utf16BigEndian : .utf16LittleEndian) {
+                return result(s, .utf16(bigEndian: bigEndian))
             }
-            return DecodedText(text: s, encoding: .detected(raw), lineEnding: detectLineEnding(s))
         }
 
-        // Windows-1252 leaves a few bytes undefined; Latin-1 maps every byte.
-        let s = String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1) ?? ""
-        return DecodedText(text: s, encoding: .windows1252, lineEnding: detectLineEnding(s))
+        if looksMostlyUTF8(data) {
+            return result(String(decoding: data, as: UTF8.self), .utf8Lossy)
+        }
+
+        if let s = String(data: data, encoding: .windowsCP1252) { return result(s, .windows1252) }
+        return result(String(data: data, encoding: .isoLatin1) ?? "", .isoLatin1)
+    }
+
+    /// True when the data contains well-formed UTF-8 multi-byte sequences and at least as many of
+    /// them as invalid bytes — i.e. a UTF-8 file with a few damaged bytes, not a legacy 8-bit file.
+    /// (In real Latin-1/CP1252 text, accented letters almost never form valid UTF-8 sequences.)
+    static func looksMostlyUTF8(_ data: Data) -> Bool {
+        var valid = 0, invalid = 0
+        let bytes = [UInt8](data)
+        var i = 0
+        while i < bytes.count {
+            let b = bytes[i]
+            let length: Int
+            switch b {
+            case 0x00...0x7F: i += 1; continue
+            case 0xC2...0xDF: length = 2
+            case 0xE0...0xEF: length = 3
+            case 0xF0...0xF4: length = 4
+            default: invalid += 1; i += 1; continue
+            }
+            var ok = i + length <= bytes.count
+            if ok { for k in 1..<length where bytes[i + k] & 0xC0 != 0x80 { ok = false; break } }
+            if ok { valid += 1; i += length } else { invalid += 1; i += 1 }
+        }
+        return valid > 0 && valid >= invalid
+    }
+
+    /// Bytes for saving in the file's original encoding when it can represent `text`
+    /// (falling back to UTF-8), with the original line-ending style re-applied.
+    /// A lossily decoded file is saved as clean UTF-8.
+    public static func encode(_ text: String, as encoding: DetectedEncoding, lineEnding: LineEnding) -> Data {
+        let out = lineEnding == .lf ? text : normalizeLineEndings(text, to: lineEnding)
+        switch encoding {
+        case .utf8, .utf8Lossy:
+            return Data(out.utf8)
+        case .utf8WithBOM:
+            return Data([0xEF, 0xBB, 0xBF]) + Data(out.utf8)
+        case .utf16(let bigEndian):
+            let bom: [UInt8] = bigEndian ? [0xFE, 0xFF] : [0xFF, 0xFE]
+            if let d = out.data(using: bigEndian ? .utf16BigEndian : .utf16LittleEndian) { return Data(bom) + d }
+        case .windows1252:
+            if let d = out.data(using: .windowsCP1252, allowLossyConversion: false) { return d }
+        case .isoLatin1:
+            if let d = out.data(using: .isoLatin1, allowLossyConversion: false) { return d }
+        }
+        return Data(out.utf8)
     }
 
     /// Counts CRLF, lone LF and lone CR and returns the most common style (LF on ties / no breaks).
