@@ -82,19 +82,35 @@
     const markdownit = pick(deps.markdownit);
     const hljs = deps.hljs;
 
-    function highlight(str, lang) {
+    // Bounded highlight cache keyed by lang + NUL + code (cleared when full). Documents are
+    // re-rendered on every edit; most fences are unchanged between renders.
+    const HL_CACHE_MAX = 2000;
+    const hlCache = new Map();
+    // Above this many source characters, unlabelled fences skip highlightAuto (too slow).
+    const AUTO_DETECT_MAX_DOC = 200 * 1024;
+
+    function highlight(str, lang, allowAuto) {
+      // Plain results of unlabelled fences in big documents are keyed apart so they cannot
+      // shadow a real auto-detected result for the same code in a small document.
+      const base = lang + "\u0000" + str;
+      const key = (!lang && !allowAuto) ? "\u0001" + base : base;
+      const cached = hlCache.get(key);
+      if (cached) return cached;
+      let res = null;
       try {
         if (hljs) {
           if (lang && hljs.getLanguage(lang)) {
-            return { html: hljs.highlight(str, { language: lang, ignoreIllegals: true }).value, lang, hl: true };
-          }
-          if (!lang && str.length < 20000) {
+            res = { html: hljs.highlight(str, { language: lang, ignoreIllegals: true }).value, lang, hl: true };
+          } else if (!lang && allowAuto && str.length < 20000) {
             const r = hljs.highlightAuto(str);
-            if (r && r.language && r.relevance >= 5) return { html: r.value, lang: r.language, hl: true };
+            if (r && r.language && r.relevance >= 5) res = { html: r.value, lang: r.language, hl: true };
           }
         }
-      } catch (e) { /* fall through to plain text */ }
-      return { html: escapeHtml(str), lang: lang, hl: false };
+      } catch (e) { res = null; /* fall through to plain text */ }
+      if (!res) res = { html: escapeHtml(str), lang: lang, hl: false };
+      if (hlCache.size >= HL_CACHE_MAX) hlCache.clear();
+      hlCache.set(key, res);
+      return res;
     }
 
     const md = markdownit({ html: true, linkify: true, typographer: false });
@@ -118,7 +134,7 @@
       const token = tokens[idx];
       const info = token.type === "fence" ? token.info.trim() : "";
       const lang = info.split(/\s+/g)[0] || "";
-      const r = token.type === "fence" ? highlight(token.content, lang) : { html: escapeHtml(token.content), lang: "", hl: false };
+      const r = token.type === "fence" ? highlight(token.content, lang, env.autoDetect !== false) : { html: escapeHtml(token.content), lang: "", hl: false };
       const cls = [];
       if (r.hl) cls.push("hljs");
       if (lang) cls.push("language-" + lang.replace(/[^\w+#.\-]/g, ""));
@@ -156,7 +172,7 @@
     const sanitize = deps.sanitize || ((h) => h);
 
     function frontMatterHtml(front, lines, withLines) {
-      const r = highlight(front, "yaml");
+      const r = highlight(front, "yaml", true);
       const attrs = withLines ? ` data-line-start="0" data-line-end="${lines}"` : "";
       return `<div class="front-matter"${attrs}><pre><code class="${r.hl ? "hljs " : ""}language-yaml">${r.html}</code></pre></div>\n`;
     }
@@ -164,16 +180,18 @@
     function renderBody(markdown, opts) {
       const o = Object.assign({ lines: true, rewrite: true, frontMatter: true }, opts);
       const fm = splitFrontMatter(String(markdown));
-      let html = md.render(fm.body, { lines: o.lines, rewrite: o.rewrite });
+      const autoDetect = fm.body.length <= AUTO_DETECT_MAX_DOC;
+      let html = md.render(fm.body, { lines: o.lines, rewrite: o.rewrite, autoDetect });
       if (o.frontMatter && fm.front !== null && fm.front.trim() !== "") {
         html = frontMatterHtml(fm.front, fm.lines, o.lines) + html;
       }
-      return sanitize(html);
+      return o.fragment && deps.sanitizeFragment ? deps.sanitizeFragment(html) : sanitize(html);
     }
 
     return {
       md,
       renderBody,
+      _hlCache: hlCache,
       /** Sanitised, highlighted body HTML with original URLs and no data-line-* attributes. */
       renderForExport(markdown) {
         return renderBody(markdown, { lines: false, rewrite: false, frontMatter: false });
@@ -248,7 +266,66 @@
     return E + Math.min(1, (y - bottom) / (nTop - bottom)) * (nStart - E);
   }
 
-  const core = { createRenderer, rewriteUrl, splitFrontMatter, slugify, lineToOffset, offsetToLine };
+  /**
+   * Indices of entries whose start line keeps the sequence non-decreasing (running max). Elements
+   * that markdown-it-footnote relocates to the page end keep their original (lower) start line and
+   * would break the binary searches; they are dropped here.
+   */
+  function monotonicIndices(starts) {
+    const out = [];
+    let max = -Infinity;
+    for (let i = 0; i < starts.length; i++) {
+      if (starts[i] >= max) { out.push(i); max = starts[i]; }
+    }
+    return out;
+  }
+
+  /** Number of source lines in a document (a trailing newline does not add a line). */
+  function countLines(src) {
+    const s = String(src == null ? "" : src);
+    if (s === "") return 0;
+    const n = s.split("\n").length;
+    return s.endsWith("\n") ? n - 1 : n;
+  }
+
+  /**
+   * Line to report to the editor for preview scroll position `y`. At the very top: 0. At the very
+   * bottom (within 2px of max scroll): totalLines, so the editor reaches its end too.
+   */
+  function reportLine(b, y, viewH, contentH, totalLines) {
+    if (y <= 0) return 0;
+    if (contentH > viewH && y + viewH >= contentH - 2) return totalLines;
+    return offsetToLine(b, y);
+  }
+
+  /** Rewrite every URL candidate of a srcset attribute, keeping descriptors (1x, 480w). */
+  function rewriteSrcset(value) {
+    if (typeof value !== "string") return value;
+    const out = [];
+    let i = 0;
+    const n = value.length;
+    while (i < n) {
+      while (i < n && (/\s/.test(value[i]) || value[i] === ",")) i++;
+      if (i >= n) break;
+      let j = i;
+      while (j < n && !/\s/.test(value[j])) j++;
+      let url = value.slice(i, j);
+      i = j;
+      let desc = "";
+      if (url.endsWith(",")) {
+        url = url.replace(/,+$/, "");
+      } else {
+        let k = i;
+        while (k < n && value[k] !== ",") k++;
+        desc = value.slice(i, k).trim();
+        i = k;
+      }
+      if (url) out.push(desc ? rewriteUrl(url) + " " + desc : rewriteUrl(url));
+    }
+    return out.join(", ");
+  }
+
+  const core = { monotonicIndices, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, slugify, lineToOffset, offsetToLine };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -284,14 +361,20 @@
       }
     });
   }
+  const PURIFY_CFG = {
+    ALLOWED_URI_REGEXP: URI_RE,
+    FORBID_TAGS: ["style", "form", "textarea", "select", "button", "option", "base", "meta", "link"],
+    FORBID_ATTR: ["srcdoc", "formaction"],
+    ADD_ATTR: ["data-line-start", "data-line-end"],
+  };
+  // Sanitise straight to a DocumentFragment (built in DOMPurify's inert document) so the HTML is
+  // parsed once, and URL rewriting can run on it before it is attached.
+  function sanitizeFragment(html) {
+    return purify.sanitize(html, Object.assign({ RETURN_DOM_FRAGMENT: true }, PURIFY_CFG));
+  }
   function sanitize(html) {
     if (!purify) return "<pre>" + escapeHtml(html) + "</pre>"; // fail closed
-    return purify.sanitize(html, {
-      ALLOWED_URI_REGEXP: URI_RE,
-      FORBID_TAGS: ["style", "form", "textarea", "select", "button", "option", "base", "meta", "link"],
-      FORBID_ATTR: ["srcdoc", "formaction"],
-      ADD_ATTR: ["data-line-start", "data-line-end"],
-    });
+    return purify.sanitize(html, PURIFY_CFG);
   }
 
   let renderer = null;
@@ -303,6 +386,7 @@
       anchor: window.markdownItAnchor,
       hljs: window.hljs,
       sanitize,
+      sanitizeFragment: purify ? sanitizeFragment : null,
     });
   } catch (e) {
     renderer = null;
@@ -317,14 +401,16 @@
     if (blockCache) return blockCache;
     const sc = scroller();
     const y0 = sc.scrollTop;
-    const items = [];
+    const all = [];
     for (const el of content.querySelectorAll("[data-line-start]")) {
+      if (el.closest("section.footnotes")) continue; // relocated to the end; lines are out of order
       if (el.getClientRects().length === 0) continue; // inside a closed <details>, etc.
       const s = Number(el.getAttribute("data-line-start"));
       const e = Number(el.getAttribute("data-line-end"));
       if (!Number.isFinite(s) || !Number.isFinite(e)) continue;
-      items.push({ el, s, e });
+      all.push({ el, s, e });
     }
+    const items = monotonicIndices(all.map((x) => x.s)).map((i) => all[i]);
     blockCache = {
       count: items.length,
       start: (i) => items[i].s,
@@ -340,6 +426,9 @@
   let suppress = false;
   let expectedTop = 0;
   let lastTop = 0;
+  let totalLines = 0;
+  // Line last set by scrollToLine while the editor is driving; null once the user scrolls the preview.
+  let drivenLine = null;
 
   function setScrollTop(y) {
     const sc = scroller();
@@ -367,20 +456,34 @@
       return;
     }
     lastTop = sc.scrollTop;
+    drivenLine = null; // the user took over
     if (ticking) return;
     ticking = true;
     requestAnimationFrame(function () {
       ticking = false;
       try {
-        post({ type: "scroll", line: offsetToLine(blocks(), scroller().scrollTop) });
+        const s2 = scroller();
+        post({ type: "scroll", line: reportLine(blocks(), s2.scrollTop, s2.clientHeight, s2.scrollHeight, totalLines) });
       } catch (e) { console.error("Diptych: scroll report failed", e); }
     });
   }, { passive: true });
 
-  window.addEventListener("resize", invalidate);
-  content.addEventListener("load", invalidate, true);          // images finishing loading
-  content.addEventListener("toggle", invalidate, true);        // <details> opened/closed
-  if (window.ResizeObserver) new ResizeObserver(invalidate).observe(content);
+  // Layout-only changes (image loads, resizes, zoom, <details>) invalidate the block cache and, while
+  // the editor is driving, re-apply the last scrollToLine so the preview does not drift.
+  let realignTimer = 0;
+  function layoutChanged() {
+    invalidate();
+    clearTimeout(realignTimer);
+    realignTimer = setTimeout(function () {
+      if (drivenLine !== null) {
+        try { applyScrollToLine(drivenLine); } catch (e) { console.error("Diptych: realign failed", e); }
+      }
+    }, 100);
+  }
+  window.addEventListener("resize", layoutChanged);
+  content.addEventListener("load", layoutChanged, true);      // images finishing loading
+  content.addEventListener("toggle", layoutChanged, true);    // <details> opened/closed
+  if (window.ResizeObserver) new ResizeObserver(layoutChanged).observe(content);
 
   // #anchor links scroll inside the preview. (With <base href="diptych://doc/"> a bare "#x" would
   // otherwise resolve to a navigation.)
@@ -399,6 +502,12 @@
 
   // --- DOM URL rewriting for raw HTML (markdown syntax is rewritten at token level) --------------
   function rewriteDom(root) {
+    for (const el of root.querySelectorAll("[srcset]")) {
+      if (el.nodeName !== "IMG" && el.nodeName !== "SOURCE") continue;
+      const v = el.getAttribute("srcset");
+      const r = rewriteSrcset(v);
+      if (r !== v) el.setAttribute("srcset", r);
+    }
     for (const el of root.querySelectorAll("[src], [poster], a[href]")) {
       for (const attr of ["src", "poster", "href"]) {
         if (!el.hasAttribute(attr)) continue;
@@ -419,6 +528,16 @@
   // --- Public API ------------------------------------------------------------------------------
   let lastMarkdown = null;
 
+  /** Programmatic scroll to a source line (never posts a scroll message). */
+  function applyScrollToLine(l) {
+    const sc = scroller();
+    if (totalLines > 0 && l >= totalLines) {
+      setScrollTop(Math.max(0, sc.scrollHeight - sc.clientHeight)); // editor at its end: preview too
+      return;
+    }
+    setScrollTop(lineToOffset(blocks(), l));
+  }
+
   window.Diptych = {
     render(markdown) {
       try {
@@ -426,11 +545,16 @@
         const sc = scroller();
         const keepTop = sc.scrollTop;
         if (markdown !== lastMarkdown) {
-          const html = renderer.renderBody(String(markdown == null ? "" : markdown));
-          const tpl = document.createElement("template");
-          tpl.innerHTML = html;
-          rewriteDom(tpl.content);
-          content.innerHTML = tpl.innerHTML;
+          const src = String(markdown == null ? "" : markdown);
+          let node = renderer.renderBody(src, { fragment: true });
+          if (typeof node === "string") { // no DOMPurify fragment support: parse once via template
+            const tpl = document.createElement("template");
+            tpl.innerHTML = node;
+            node = tpl.content;
+          }
+          rewriteDom(node);
+          content.replaceChildren(node);
+          totalLines = countLines(src);
           lastMarkdown = markdown;
           invalidate();
           // Keep the reading position (the browser may have clamped it while content was swapped).
@@ -452,8 +576,8 @@
       try {
         const l = Number(line);
         if (!Number.isFinite(l)) return;
-        const y = lineToOffset(blocks(), l);
-        setScrollTop(y);
+        drivenLine = l;
+        applyScrollToLine(l);
       } catch (e) { console.error("Diptych.scrollToLine failed", e); }
     },
 

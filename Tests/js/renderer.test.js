@@ -233,3 +233,53 @@ test("empty document maps to zero", () => {
   assert.equal(core.lineToOffset(empty, 10), 0);
   assert.equal(core.offsetToLine(empty, 10), 0);
 });
+
+test("monotonicIndices drops relocated footnote blocks so mapping stays correct", () => {
+  const src = "# A\n\nText[^1]\n\n[^1]: Note\n\npara6\n\npara8\n\npara10\n";
+  const html = body(src);
+  const starts = [...html.matchAll(/data-line-start="(\d+)"/g)].map((m) => Number(m[1]));
+  // markdown-it-footnote moves the definition (start 4) to the end of the DOM.
+  assert.ok(starts.some((s, i) => i > 0 && s < starts[i - 1]), "fixture should be out of order: " + starts);
+  const keep = core.monotonicIndices(starts);
+  const filtered = keep.map((i) => starts[i]);
+  for (let i = 1; i < filtered.length; i++) assert.ok(filtered[i] >= filtered[i - 1]);
+  assert.ok(filtered.includes(10));
+  const items = filtered.map((s, k) => ({ start: s, end: s + 1, top: k * 100, bottom: k * 100 + 80 }));
+  const acc = accessor(items);
+  const k = filtered.lastIndexOf(10);
+  assert.equal(core.lineToOffset(acc, 10), k * 100);
+});
+
+test("countLines and reportLine (top / bottom / middle)", () => {
+  assert.equal(core.countLines(""), 0);
+  assert.equal(core.countLines("a"), 1);
+  assert.equal(core.countLines("a\nb"), 2);
+  assert.equal(core.countLines("a\nb\n"), 2);
+  const b = sample;
+  assert.equal(core.reportLine(b, 0, 600, 5000, 120), 0);
+  assert.equal(core.reportLine(b, 4400, 600, 5000, 120), 120);
+  assert.equal(core.reportLine(b, 4399, 600, 5000, 120), 120);
+  assert.equal(core.reportLine(b, 160, 600, 5000, 120), core.offsetToLine(b, 160));
+  assert.equal(core.reportLine(b, 100, 600, 500, 120), core.offsetToLine(b, 100)); // no overflow
+});
+
+test("rewriteSrcset rewrites each candidate and keeps descriptors", () => {
+  const f = core.rewriteSrcset;
+  assert.equal(f("a.png 1x, ../b.png 2x"), "diptych://doc/a.png 1x, diptych://doc/%5E%5E/b.png 2x");
+  assert.equal(f("/abs/x.png 480w,https://e.com/i.png 800w"), "diptych://file/abs/x.png 480w, https://e.com/i.png 800w");
+  assert.equal(f("img/one.png"), "diptych://doc/img/one.png");
+  assert.equal(f("data:image/png;base64,AAA 1x"), "data:image/png;base64,AAA 1x");
+  assert.equal(f("file:///tmp/a.png 2x"), "diptych://file/tmp/a.png 2x");
+});
+
+test("highlight cache is bounded and skips auto-detect for large documents", () => {
+  const cache = renderer._hlCache;
+  renderer.renderBody("```js\nlet x = 1;\n```\n");
+  assert.ok(cache.has("js\u0000let x = 1;\n"));
+  for (let i = 0; i < 2100; i++) renderer.renderBody("```js\nlet v" + i + " = 1;\n```\n");
+  assert.ok(cache.size <= 2000);
+  const code = "import os\ndef foo(a, b):\n    return a + b\n\nclass A:\n    pass\nprint(foo(1, 2))\n";
+  const big = "```\n" + code + "```\n\n" + "x".repeat(210 * 1024);
+  assert.doesNotMatch(renderer.renderBody(big), /hljs-keyword/);
+  assert.match(renderer.renderBody("```\n" + code + "```\n"), /hljs-keyword/);
+});
