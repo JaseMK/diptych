@@ -1,7 +1,8 @@
 import AppKit
 import DiptychCore
 
-/// The editor's text view: Markdown-aware Return, Tab and ⌘B / ⌘I.
+/// The editor's text view: Markdown-aware Return, Tab and ⌘B / ⌘I, link / heading / table commands, and
+/// plain-text paste with URL-to-link and image handling.
 ///
 /// All edits go through `shouldChangeText` / `didChangeText` (directly or via `insertText`), so they
 /// register undo on the text view's undo manager, fire `textDidChange`, and are coalesced like typing.
@@ -48,6 +49,8 @@ final class EditorTextView: NSTextView {
 
     /// Block state of the line containing a UTF-16 offset; lets Return behave plainly inside code.
     var lineStateProvider: ((Int) -> MarkdownLineState)?
+    /// The document's file URL (nil when untitled). Pasted and dropped images are saved beside it.
+    var documentURLProvider: (() -> URL?)?
 
     // MARK: Return
 
@@ -91,13 +94,37 @@ final class EditorTextView: NSTextView {
         let ns = string as NSString
         if sel.length > 0, ns.substring(with: sel).contains(where: \.isNewline) {
             indentSelectedLines(by: 1)
+        } else if indentListItem(outdent: false) {
+            return
         } else {
             insertText(String(repeating: " ", count: Self.indentWidth), replacementRange: sel)
         }
     }
 
     override func insertBacktab(_ sender: Any?) {
-        indentSelectedLines(by: -1)
+        let sel = selectedRange()
+        if sel.length > 0, (string as NSString).substring(with: sel).contains(where: \.isNewline) {
+            indentSelectedLines(by: -1)
+        } else if !indentListItem(outdent: true) {
+            indentSelectedLines(by: -1)
+        }
+    }
+
+    /// Tab / Shift-Tab with the cursor (or a one-line selection) on a list item: indents or outdents the
+    /// whole item and what is nested under it, keeping the cursor's place. Returns false when the line is
+    /// not a list item (or is inside code), so the caller falls back to plain indentation. A list item
+    /// that cannot be outdented further is still handled (nothing happens).
+    private func indentListItem(outdent: Bool) -> Bool {
+        guard isEditable else { return false }
+        let sel = selectedRange()
+        let ns = string as NSString
+        var start = 0, end = 0, contentsEnd = 0
+        ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: sel.location, length: 0))
+        guard NSMaxRange(sel) <= contentsEnd else { return false }
+        if let state = lineStateProvider?(sel.location), state != .normal { return false }
+        guard ListIndent.isListItem(ns.substring(with: NSRange(location: start, length: contentsEnd - start))) else { return false }
+        if let edit = ListIndent.edit(in: string, selection: sel, outdent: outdent) { applyUndoable(edit) }
+        return true
     }
 
     private func indentSelectedLines(by direction: Int) {
@@ -163,6 +190,125 @@ final class EditorTextView: NSTextView {
         breakUndoCoalescing()
     }
 
+    // MARK: Link, heading, table
+
+    /// ⌘K.
+    func insertLinkAtSelection() {
+        guard isEditable else { NSSound.beep(); return }
+        let clip = NSPasteboard.general.string(forType: .string)
+        applyUndoable(LinkEditing.insertLink(in: string, selection: selectedRange(), pasteboard: clip))
+    }
+
+    /// ⌥⌘0–6.
+    func setHeading(level: Int) {
+        guard isEditable else { NSSound.beep(); return }
+        guard let edit = HeadingEditing.setLevel(level, in: string, selection: selectedRange()) else { return }
+        applyUndoable(edit)
+    }
+
+    /// ⌥⌘T. False (and a beep) when the cursor is not in a table, or the document is read-only.
+    func tidyTableAroundCursor() -> Bool {
+        guard isEditable, let edit = TableFormatter.tidy(text: string, cursor: selectedRange().location) else {
+            NSSound.beep()
+            return false
+        }
+        if (string as NSString).substring(with: edit.range) == edit.replacement {
+            setSelectedRange(edit.selection)
+        } else {
+            applyUndoable(edit)
+        }
+        return true
+    }
+
+    // MARK: Paste
+
+    /// Always plain text. A single URL pasted over a selection (outside code) makes a link; a bitmap
+    /// (with no text alongside) is saved next to the document and inserted as an image.
+    override func paste(_ sender: Any?) {
+        guard isEditable else { return }
+        let pasteboard = NSPasteboard.general
+        if let text = pasteboard.string(forType: .string) {
+            if let edit = linkEditForPaste(text) {
+                applyUndoable(edit)
+            } else {
+                pasteAsPlainText(sender)
+            }
+            return
+        }
+        if let png = EditorMedia.pngData(from: pasteboard) {
+            guard let documentURL = documentURLProvider?() else {
+                EditorMedia.presentSaveFirst(in: window)
+                return
+            }
+            do {
+                let markdown = try EditorMedia.saveImage(png: png, documentURL: documentURL)
+                insertSnippet(markdown, replacing: selectedRange())
+            } catch {
+                EditorMedia.present(error: error, in: window)
+            }
+            return
+        }
+        pasteAsPlainText(sender)
+    }
+
+    override func pasteAsRichText(_ sender: Any?) { pasteAsPlainText(sender) }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string, .png, .tiff] }
+
+    private func linkEditForPaste(_ pasted: String) -> TextEdit? {
+        let sel = selectedRange()
+        guard sel.length > 0 else { return nil }
+        if let state = lineStateProvider?(sel.location), state != .normal { return nil }
+        return LinkEditing.linkOverSelection(in: string, selection: sel, pasted: pasted)
+    }
+
+    /// Inserts `markdown` at `range` and puts the cursor after it, as one undo step.
+    private func insertSnippet(_ markdown: String, replacing range: NSRange) {
+        applyUndoable(TextEdit(range: range, replacement: markdown,
+                               selection: NSRange(location: range.location + markdown.utf16.count, length: 0)))
+    }
+
+    // MARK: Drop
+
+    /// What NSTextView accepts, minus bitmaps (it would try to embed them), plus file URLs.
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes.filter { $0 != .png && $0 != .tiff && $0 != .fileURL } + [.fileURL]
+    }
+
+    private func droppedFiles(_ sender: NSDraggingInfo) -> [URL]? {
+        let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        guard let urls, !urls.isEmpty else { return nil }
+        return urls
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard isEditable, droppedFiles(sender) != nil else { return super.draggingEntered(sender) }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard isEditable, droppedFiles(sender) != nil else { return super.draggingUpdated(sender) }
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard isEditable, let files = droppedFiles(sender) else { return super.performDragOperation(sender) }
+        let index = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+        window?.makeFirstResponder(self)
+        guard let documentURL = documentURLProvider?() else {
+            EditorMedia.presentSaveFirst(in: window)
+            return true
+        }
+        do {
+            let markdown = try EditorMedia.markdown(forDropped: files, documentURL: documentURL)
+            insertSnippet(markdown, replacing: NSRange(location: min(index, (string as NSString).length), length: 0))
+        } catch {
+            EditorMedia.present(error: error, in: window)
+        }
+        return true
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if window?.firstResponder === self,
            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
@@ -175,9 +321,16 @@ final class EditorTextView: NSTextView {
 
     // MARK: Editing primitive
 
+    /// `apply`, set apart from typing on both sides so it is a single undo step.
+    func applyUndoable(_ edit: TextEdit) {
+        breakUndoCoalescing()
+        apply(edit)
+        breakUndoCoalescing()
+    }
+
     /// Replaces text and selection as one undoable change.
     func apply(_ edit: TextEdit) {
-        guard shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
+        guard isEditable, shouldChangeText(in: edit.range, replacementString: edit.replacement) else { return }
         replaceCharacters(in: edit.range, with: edit.replacement)
         didChangeText()
         setSelectedRange(edit.selection)
