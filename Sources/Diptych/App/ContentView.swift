@@ -1,4 +1,3 @@
-// PHASE 0 STUB — workstream D replaces the HStack with SplitContainer, adds toolbar and commands.
 import SwiftUI
 import DiptychCore
 
@@ -7,22 +6,49 @@ struct ContentView: View {
     let fileURL: URL?
     @StateObject private var model = WindowModel()
 
-    var body: some View {
-        HStack(spacing: 0) {
-            HostedView(view: model.editor.view)
-            Divider()
-            HostedView(view: model.preview.view)
-        }
-        .frame(minWidth: 700, minHeight: 400)
-        .onAppear { model.attach(text: $document.text, fileURL: fileURL) }
-        .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
-        .onChange(of: fileURL) { _, newValue in model.fileURLChanged(newValue) }
-    }
-}
+    /// Per-window view mode; empty until the window picks one (then the Settings default is used).
+    @SceneStorage("viewMode") private var storedMode: String = ""
+    @AppStorage(Preferences.defaultViewMode) private var defaultMode = Preferences.defaultViewModeDefault
+    @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
+    @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
+    @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
 
-/// Hosts an existing AppKit view without recreating it.
-struct HostedView: NSViewRepresentable {
-    let view: NSView
-    func makeNSView(context: Context) -> NSView { view }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    var body: some View {
+        SplitContainer(editorView: model.editor.view, previewView: model.preview.view, mode: model.viewMode)
+            .frame(minWidth: 520, minHeight: 320)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Picker("View", selection: modeBinding) {
+                        Label("Editor", systemImage: "text.alignleft").tag(ViewMode.editor)
+                        Label("Split", systemImage: "rectangle.split.2x1").tag(ViewMode.split)
+                        Label("Preview", systemImage: "doc.richtext").tag(ViewMode.preview)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelStyle(.iconOnly)
+                    .help("Editor, Split or Preview (⌘1, ⌘2, ⌘3)")
+                }
+            }
+            .focusedSceneObject(model)
+            .onAppear {
+                model.viewMode = ViewMode(rawValue: storedMode) ?? ViewMode(rawValue: defaultMode) ?? .split
+                model.attach(text: $document.text, fileURL: fileURL)
+                model.applyFontSize(fontSize)
+                model.applySpellChecking(spellChecking)
+                model.sync.isEnabled = syncScrolling
+                model.viewModeDidChange(model.viewMode)
+            }
+            .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
+            .onChange(of: fileURL) { _, newValue in model.fileURLChanged(newValue) }
+            .onChange(of: model.viewMode) { _, newMode in
+                storedMode = newMode.rawValue
+                model.viewModeDidChange(newMode)
+            }
+            .onChange(of: fontSize) { _, newValue in model.applyFontSize(newValue) }
+            .onChange(of: spellChecking) { _, newValue in model.applySpellChecking(newValue) }
+            .onChange(of: syncScrolling) { _, newValue in model.applySyncScrolling(newValue) }
+    }
+
+    private var modeBinding: Binding<ViewMode> {
+        Binding(get: { model.viewMode }, set: { model.setViewMode($0) })
+    }
 }
