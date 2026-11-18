@@ -54,3 +54,26 @@ public enum PreviewMessage: Equatable, Sendable {
         }
     }
 }
+
+// MARK: - v1.1 contracts (PLAN.md §8.2)
+
+/// How the preview looks. Stored in UserDefaults as JSON under `Preferences.readingSettings`.
+public struct ReadingSettings: Equatable, Codable, Sendable {
+    public enum Font: String, CaseIterable, Codable, Sendable { case system, serif, mono }
+    /// Maximum width of the text column.
+    public enum Width: String, CaseIterable, Codable, Sendable { case narrow, medium, wide, full }
+    /// `auto` follows the system appearance; `sepia` is a warm light theme.
+    public enum Theme: String, CaseIterable, Codable, Sendable { case auto, light, dark, sepia }
+
+    public var font: Font
+    public var width: Width
+    public var theme: Theme
+
+    public init(font: Font = .system, width: Width = .medium, theme: Theme = .auto) {
+        self.font = font
+        self.width = width
+        self.theme = theme
+    }
+
+    public static let `default` = ReadingSettings()
+}

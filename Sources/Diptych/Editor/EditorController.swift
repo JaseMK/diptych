@@ -15,6 +15,10 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     weak var sync: PaneSyncing?
     /// Called on every user edit with the full new text. Not called by `setText`.
     var onTextChange: ((String) -> Void)?
+    /// v1.1: called when the selection changes (for the status bar). Workstream E calls it.
+    var onSelectionChange: ((NSRange) -> Void)?
+    /// v1.1: the document's file URL, set by WindowModel; nil when untitled. Used to save pasted images.
+    var documentURL: URL?
 
     /// The view to place in the split (an NSScrollView containing the text view).
     let view: NSScrollView

@@ -610,3 +610,104 @@ If one happens, it means a workstream strayed outside its paths, and the lead re
 | D — app shell, packaging, icon | Sonnet 5.5 | medium |
 | Phase 3 QA (computer use) | Sonnet 5.5 | medium |
 | Phase 3 code review | Opus 5.5 | medium |
+
+---
+
+## 8. Version 1.1
+
+Agreed 2026-11-18. Not in this version: a Quick Look extension and a `diptych` terminal command.
+
+### 8.1 Features and owners
+
+| # | Feature | Workstream |
+|---|---|---|
+| 1 | Outline sidebar of headings; clicking one jumps both panes | M |
+| 2 | Mermaid diagrams and KaTeX maths in the preview, vendored under `Resources/preview/vendor` | P |
+| 3 | GitHub-style callouts (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`) | P |
+| 4 | YAML front matter shown as a table | P |
+| 5 | Reload automatically when the file changes on disk and there are no unsaved edits | M |
+| 6 | Reading settings for the preview: font, text width, theme | P (rendering), M (Settings UI, storage) |
+| 7 | Lists: Return continues them (exists in v1); Tab/Shift-Tab on a list item indents/outdents the whole item | E |
+| 8 | ⌘K link, ⌥⌘1–6 heading level, ⌥⌘0 paragraph (⌘B/⌘I exist in v1) | E (logic), M (menus) |
+| 9 | Paste a URL over a selection to make a link; paste or drop an image to save it beside the document and insert a link | E |
+| 10 | Status bar: words, characters, reading time, and the same counts for the selection | M |
+| 11 | Format ▸ Tidy Table (⌥⌘T) aligns the table around the cursor | E (logic), M (menu) |
+| 12 | Edit ▸ Copy as Rich Text (⌥⇧⌘C): HTML + RTF on the pasteboard, of the selection or the whole document | M |
+
+### 8.2 Contracts (Phase 0, committed on `main` before the workstreams start)
+
+- `DiptychCore/Contracts.swift`: `ReadingSettings { font: .system|.serif|.mono, width: .narrow|.medium|.wide|.full, theme: .auto|.light|.dark|.sepia }`, Codable, with `.default`.
+- `Editor/EditorController+V11.swift` (stubs, implemented by E): `insertLink()`, `setHeading(level:)` (0 = paragraph),
+  `tidyTable() -> Bool`, `goToLine(_:)` (0-based), `selectedRange`, `selectedText`.
+- `EditorController` stored properties: `onSelectionChange: ((NSRange) -> Void)?` (E calls it on every selection
+  change), `documentURL: URL?` (M sets it, E reads it to save images).
+- `Preview/PreviewController+V11.swift` (stub, implemented by P): `setReadingSettings(_:)`.
+- `PreviewController.exportBodyHTML(for:)` keeps its signature. From v1.1 its result must be self-contained:
+  Mermaid as inline SVG and maths as MathML, so export, print and Copy as Rich Text need no scripts or fonts.
+- Existing contracts in §3 stay frozen. In particular every rendered block keeps `data-line-start`/`data-line-end`,
+  and any block whose height changes after render (diagrams, maths) must trigger the page's existing
+  layout-changed handling so scroll sync stays correct.
+
+### 8.3 Workstreams and file ownership
+
+Each workstream runs in its own git worktree and edits only its own paths. Everything else is read-only.
+`MarkdownTokenizer.swift`, `LineIndex.swift`, `Contracts.swift`, `Package.swift` and `scripts/` are read-only for all.
+
+**P — Preview (Sonnet 5.5, medium).** Owns `Resources/preview/**` (incl. `vendor/`, `VENDOR.md`),
+`Tests/js/**`, `Sources/Diptych/Preview/**`, `Sources/Diptych/Export/**`, `Sources/DiptychCore/Export/**`,
+`Tests/DiptychCoreTests/Export*`.
+- Mermaid: pinned vendored build, loaded only when a document has a ```` ```mermaid ```` fence. Render after
+  sanitising; cache SVGs by source so typing elsewhere does not re-render them; show a readable error box for bad
+  diagrams; follow light/dark. KaTeX: pinned `katex` + a pinned markdown-it maths plugin, `$…$`, `$$…$$` and
+  ```` ```math ```` fences; fonts vendored. Export path uses MathML output and inline SVG.
+- Callouts: own markdown-it rule, GitHub colours and icons in light and dark; unknown `[!X]` stays a blockquote.
+- Front matter: simple YAML (scalars, quoted strings, flat lists, one level of nesting) as a two-column table;
+  anything it cannot parse falls back to today's highlighted block. Keeps `data-line-start="0"`.
+- Reading settings: `Diptych.setReadingSettings({font, width, theme})` sets attributes the CSS keys off;
+  light/dark are forced by setting the web view's `appearance` (WebKit follows it for `prefers-color-scheme`);
+  sepia is CSS on a light appearance. Not applied to export or print.
+- JS unit tests for callouts, front matter, maths, and the Mermaid fence output.
+
+**E — Editor (Sonnet 5.5, high).** Owns `Sources/Diptych/Editor/**`,
+`Sources/DiptychCore/Highlighting/MarkdownEditing.swift`, new files under `Sources/DiptychCore/Editing/`, and
+new test files `Tests/DiptychCoreTests/Editing*`.
+- Implement the §8.2 editor stubs. Pure logic (links, headings, table formatting, list indent) in DiptychCore with
+  unit tests; the text view only applies `TextEdit`s, each as one undo step.
+- ⌘K: selection that is a URL → `[](url)` with the cursor in the brackets; otherwise `[sel](url-from-pasteboard)`
+  or `[sel]()` with the cursor in the parentheses.
+- Paste: a single http(s)/mailto URL pasted over a non-empty selection outside code → `[sel](url)`.
+  Images (pasted bitmap or dropped image file): save PNG/original file into the document's folder as
+  `<docname>-image-<yyyyMMdd-HHmmss>.<ext>` (dropped files keep their name; never overwrite, add `-2`…), insert
+  `![](relative%20path)`. Untitled document → explain that it must be saved first. Dropped non-image files insert
+  a relative link.
+- Tidy table: pipes aligned, alignment row preserved (`:--`, `:-:`, `--:`), escaped `\|` and pipes in code spans
+  respected, East Asian wide characters count as two columns, cursor stays in the same cell.
+- Tab/Shift-Tab with the cursor on a list item indents/outdents the whole item, keeping the cursor's place.
+- Call `onSelectionChange` on every selection change.
+
+**M — macOS integration (Sonnet 5.5, medium).** Owns `Sources/Diptych/App/**`, `Sources/Diptych/Sync/**`, new
+files under `Sources/DiptychCore/Document/`, new test files `Tests/DiptychCoreTests/Document*`, `README.md`.
+- Outline: `DiptychCore/Document/Outline.swift` (ATX and setext headings, skipping code fences, front matter and
+  HTML blocks; 0-based lines) with tests. A collapsible sidebar on the left of the window (View ▸ Show Outline,
+  ⌃⌘S, remembered), indented by level, current section highlighted while scrolling. Click → `editor.goToLine` and
+  the preview jumps to the same line, in every view mode.
+- Status bar under the panes: words, characters, reading time (230 wpm); with a selection, its counts too.
+  `DiptychCore/Document/TextStats.swift` with tests. Recompute debounced, and fast enough for a 1 MB file.
+- Auto-reload: first test what `DocumentGroup` already does when another program rewrites an open, unedited file.
+  If it does not reload, add it (file presenter or a file-system watch), never discarding unsaved edits; a file
+  that is deleted or moved must not crash or blank the window.
+- Copy as Rich Text: `preview.exportBodyHTML(for:)` of the selection (or the whole text), wrapped with the export
+  stylesheets; put `.html` and `.rtf` on the general pasteboard.
+- Menus in `Commands.swift`: Format ▸ Link (⌘K), Heading ▸ Paragraph/Heading 1–6 (⌥⌘0–6), Tidy Table (⌥⌘T);
+  Edit ▸ Copy as Rich Text (⌥⇧⌘C); View ▸ Show/Hide Outline (⌃⌘S), Show/Hide Status Bar.
+- Settings: a Preview section with font, width and theme pickers, stored as JSON under one key, applied live to
+  every window via `preview.setReadingSettings`.
+- Set `editor.documentURL` whenever the file URL changes. Update README's feature list.
+
+### 8.4 Order of work
+1. Phase 0 (lead): contracts and stubs above, committed on `main`, tagged nothing.
+2. P, E and M run in parallel worktrees. Each runs `swift build`, `swift test` and `node --test Tests/js`
+   (never in parallel), and commits to its own branch.
+3. Lead merges in the order E → P → M, builds, tests, and wires anything left over.
+4. Review (Opus 5.5, medium) and QA (Sonnet 5.5, medium, computer use on scratch copies of the fixtures) in
+   parallel; lead fixes findings, rebuilds, installs, checks visually, commits and tags `v1.1.0`.
