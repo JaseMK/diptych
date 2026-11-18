@@ -592,7 +592,9 @@
   }
 
   // Absolute URL of this script's folder: lazy assets must not resolve against <base href="diptych://doc/">.
-  const SCRIPT_BASE = document.currentScript && document.currentScript.src ? new URL(".", document.currentScript.src).href : "";
+  // Lazily loaded scripts must resolve against the page's own location (diptych://app/ or the file://
+  // stub host), never against the <base href="diptych://doc/"> added for document resources.
+  const SCRIPT_BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
 
   const content = document.getElementById("content");
   const scroller = () => document.scrollingElement || document.documentElement;
