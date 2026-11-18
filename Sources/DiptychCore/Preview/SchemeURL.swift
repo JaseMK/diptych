@@ -53,6 +53,8 @@ public enum SchemeURL {
         for component in components {
             if component == ".." || component.contains("\\") { return nil }
             if component == "." { continue }
+            // preview.js sends parent-folder segments as "^^" because WebKit strips "..".
+            if component == "^^" || component == ".." { result.deleteLastPathComponent(); continue }
             result = result.appendingPathComponent(component)
         }
         // Belt and braces: the standardised result must still be inside the root.
@@ -72,6 +74,8 @@ public enum SchemeURL {
         var result = folder
         for component in components {
             if component == "." { continue }
+            // preview.js sends parent-folder segments as "^^" because WebKit strips "..".
+            if component == "^^" || component == ".." { result.deleteLastPathComponent(); continue }
             result = result.appendingPathComponent(component)
         }
         return result.standardizedFileURL

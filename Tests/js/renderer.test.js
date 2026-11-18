@@ -116,7 +116,8 @@ test("rewriteUrl rules", () => {
   assert.equal(r("//cdn.example.com/x.js"), "//cdn.example.com/x.js");
   assert.equal(r("img/a.png"), "diptych://doc/img/a.png");
   assert.equal(r("./img/a b.png"), "diptych://doc/img/a%20b.png");
-  assert.equal(r("../up.png"), "diptych://doc/../up.png");
+  assert.equal(r("../up.png"), "diptych://doc/%5E%5E/up.png");
+  assert.equal(r("a/../../b c.png"), "diptych://doc/a/%5E%5E/%5E%5E/b%20c.png");
   assert.equal(r("other.md#frag"), "diptych://doc/other.md#frag");
   assert.equal(r("/Users/me/pic.png"), "diptych://file/Users/me/pic.png");
   assert.equal(r("file:///Users/me/pic.png"), "diptych://file/Users/me/pic.png");

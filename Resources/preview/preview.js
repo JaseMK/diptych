@@ -48,7 +48,10 @@
     if (u.startsWith("//")) return url;
     if (u[0] === "/") return "diptych://file" + u.replace(/ /g, "%20");
     if (/^[a-z][a-z0-9+.\-]*:/i.test(u)) return url;
-    return "diptych://doc/" + u.replace(/^\.\//, "").replace(/ /g, "%20");
+    // WebKit normalises ".." out of diptych://doc/../x before the host sees it, so parent-folder
+    // segments travel as "^^" (%5E%5E); SchemeURL.documentResource turns them back into "..".
+    const rel = u.replace(/^\.\//, "").split("/").map((seg) => (seg === ".." ? "%5E%5E" : seg)).join("/");
+    return "diptych://doc/" + rel.replace(/ /g, "%20");
   }
 
   /**

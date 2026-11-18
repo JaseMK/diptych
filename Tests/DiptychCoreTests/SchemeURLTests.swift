@@ -67,6 +67,7 @@ import Testing
     @Test func documentParentComponents() {
         #expect(SchemeURL.documentResource(path: "/sub/../x.png", folder: folder)?.path == "/Users/me/Notes/x.png")
         #expect(SchemeURL.documentResource(path: "/../x.png", folder: folder)?.path == "/Users/me/x.png")
+        #expect(SchemeURL.documentResource(path: "/^^/img/x.png", folder: folder)?.path == "/Users/me/img/x.png")
         #expect(SchemeURL.documentResource(path: "/./x.png", folder: folder)?.path == "/Users/me/Notes/x.png")
         #expect(SchemeURL.documentResource(path: "/a\0b", folder: folder) == nil)
     }
