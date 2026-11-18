@@ -206,7 +206,7 @@ final class EditorTextView: NSTextView {
         applyUndoable(edit)
     }
 
-    /// ⌥⌘T. False (and a beep) when the cursor is not in a table, or the document is read-only.
+    /// ⌃⌘T. False (and a beep) when the cursor is not in a table, or the document is read-only.
     func tidyTableAroundCursor() -> Bool {
         guard isEditable, let edit = TableFormatter.tidy(text: string, cursor: selectedRange().location) else {
             NSSound.beep()

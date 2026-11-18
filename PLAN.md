@@ -631,7 +631,7 @@ Agreed 2026-11-18. Not in this version: a Quick Look extension and a `diptych` t
 | 8 | ⌘K link, ⌥⌘1–6 heading level, ⌥⌘0 paragraph (⌘B/⌘I exist in v1) | E (logic), M (menus) |
 | 9 | Paste a URL over a selection to make a link; paste or drop an image to save it beside the document and insert a link | E |
 | 10 | Status bar: words, characters, reading time, and the same counts for the selection | M |
-| 11 | Format ▸ Tidy Table (⌥⌘T) aligns the table around the cursor | E (logic), M (menu) |
+| 11 | Format ▸ Tidy Table (⌃⌘T) aligns the table around the cursor | E (logic), M (menu) |
 | 12 | Edit ▸ Copy as Rich Text (⌥⇧⌘C): HTML + RTF on the pasteboard, of the selection or the whole document | M |
 
 ### 8.2 Contracts (Phase 0, committed on `main` before the workstreams start)
@@ -698,7 +698,7 @@ files under `Sources/DiptychCore/Document/`, new test files `Tests/DiptychCoreTe
   that is deleted or moved must not crash or blank the window.
 - Copy as Rich Text: `preview.exportBodyHTML(for:)` of the selection (or the whole text), wrapped with the export
   stylesheets; put `.html` and `.rtf` on the general pasteboard.
-- Menus in `Commands.swift`: Format ▸ Link (⌘K), Heading ▸ Paragraph/Heading 1–6 (⌥⌘0–6), Tidy Table (⌥⌘T);
+- Menus in `Commands.swift`: Format ▸ Link (⌘K), Heading ▸ Paragraph/Heading 1–6 (⌥⌘0–6), Tidy Table (⌃⌘T);
   Edit ▸ Copy as Rich Text (⌥⇧⌘C); View ▸ Show/Hide Outline (⌃⌘S), Show/Hide Status Bar.
 - Settings: a Preview section with font, width and theme pickers, stored as JSON under one key, applied live to
   every window via `preview.setReadingSettings`.

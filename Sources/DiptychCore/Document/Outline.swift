@@ -27,8 +27,7 @@ public enum Outline {
         var result: [OutlineEntry] = []
         var lineNumber = -1
 
-        // Front matter: only at the very start of the file.
-        var inFrontMatter = false
+        // Front matter: only at the very start of the file, and only when it is closed.
         var fenceChar: UInt8 = 0
         var fenceLength = 0
         var inHTMLComment = false
@@ -37,18 +36,13 @@ public enum Outline {
         var paragraphStart: Int?
         var paragraphText = ""
 
+        let frontMatterEnd = frontMatterClosingLine(in: text)
+
         forEachLine(in: text) { line in
             lineNumber += 1
             let bytes = Array(line.utf8)
 
-            if lineNumber == 0, isFrontMatterDelimiter(bytes, opening: true) {
-                inFrontMatter = true
-                return
-            }
-            if inFrontMatter {
-                if isFrontMatterDelimiter(bytes, opening: false) { inFrontMatter = false }
-                return
-            }
+            if let end = frontMatterEnd, lineNumber <= end { return }
 
             // Fenced code.
             if fenceChar != 0 {
@@ -188,6 +182,34 @@ public enum Outline {
             if b == 0x20 { n += 1 } else if b == 0x09 { n += 4 } else { break }
         }
         return n
+    }
+
+    /// The 0-based line of the closing delimiter when the text starts with front matter, using the same
+    /// rule as the preview (`splitFrontMatter` in preview.js): an opening `---`, a closing `---` or `...`,
+    /// and a first non-blank line that looks like YAML. nil otherwise (then `---` is a rule or heading).
+    static func frontMatterClosingLine(in text: String) -> Int? {
+        var lines: [[UInt8]] = []
+        var closing: Int?
+        var index = -1
+        var stop = false
+        forEachLine(in: text) { line in
+            guard !stop else { return }
+            index += 1
+            let bytes = Array(line.utf8)
+            if index == 0 {
+                if !isFrontMatterDelimiter(bytes, opening: true) { stop = true }
+                return
+            }
+            if isFrontMatterDelimiter(bytes, opening: false) { closing = index; stop = true; return }
+            lines.append(bytes)
+        }
+        guard let closing else { return nil }
+        guard let first = lines.first(where: { !$0.allSatisfy(isSpace) }) else { return closing }
+        let s = String(decoding: first, as: UTF8.self)
+        let looksYAML = s.range(of: #"^\s*#"#, options: .regularExpression) != nil
+            || s.range(of: #"^[A-Za-z0-9_"'\-][^\n]*?:(\s|$)"#, options: .regularExpression) != nil
+            || s.range(of: #"^\s*-\s"#, options: .regularExpression) != nil
+        return looksYAML ? closing : nil
     }
 
     private static func isFrontMatterDelimiter(_ bytes: [UInt8], opening: Bool) -> Bool {

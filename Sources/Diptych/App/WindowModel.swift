@@ -150,13 +150,41 @@ final class WindowModel: ObservableObject {
     /// the new contents, but only when nothing would be lost: the document has no unsaved edits and the
     /// editor has nothing the document does not know about. A missing or unreadable file is ignored.
     private func externalFileChanged() {
-        guard let url = fileURL, let window = editor.view.window,
+        Task { @MainActor [weak self] in await self?.reloadIfSafe() }
+    }
+
+    /// Line endings differ between what the editor holds (bare LF from typing) and what a save writes
+    /// (the file's own style), so compare texts with line endings normalised.
+    private static func normalisedLines(_ text: String) -> String {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    }
+
+    private static func fileSignature(_ url: URL) -> (Int, Date)? {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = values.fileSize, let date = values.contentModificationDate else { return nil }
+        return (size, date)
+    }
+
+    private func reloadIfSafe(attempt: Int = 0) async {
+        guard let window = editor.view.window,
               let document = NSDocumentController.shared.document(for: window),
+              let url = document.fileURL,
+              // The watcher follows the path; only reload if that is still this document's file.
+              url.standardizedFileURL == fileURL?.standardizedFileURL,
               !document.isDocumentEdited,
               editor.text == (lastKnownText ?? editor.text),
-              let data = try? Data(contentsOf: url) else { return }
+              let before = Self.fileSignature(url) else { return }
+        // Don't load a file that is still being written: wait until size and date stop changing.
+        try? await Task.sleep(for: .milliseconds(200))
+        guard let after = Self.fileSignature(url) else { return }
+        if before != after {
+            if attempt < 20 { await reloadIfSafe(attempt: attempt + 1) }
+            return
+        }
+        guard !document.isDocumentEdited, let data = try? Data(contentsOf: url) else { return }
         let decoded = TextDecoding.decode(data)
-        guard decoded.text != lastKnownText else { return }   // our own save, or no real change
+        // Our own save, or no real change.
+        guard Self.normalisedLines(decoded.text) != Self.normalisedLines(lastKnownText ?? "") else { return }
         do {
             try document.revert(toContentsOf: url, ofType: document.fileType ?? UTType.markdown.identifier)
         } catch {
@@ -252,7 +280,12 @@ final class WindowModel: ObservableObject {
                     guard let media = $0.media else { return true }
                     return !media.contains("dark") && !media.contains("print")
                 }
-                let rtfHTML = ExportDocument(title: title, bodyHTML: body, stylesheets: sheets).render()
+                // NSAttributedString(html:) fetches images synchronously on the main thread; leave remote
+                // ones out of the RTF so copying never waits on (or contacts) the network.
+                let rtfBody = body.replacingOccurrences(
+                    of: #"<img\b[^>]*\bsrc\s*=\s*["']?\s*(?:https?:)?//[^>]*>"#, with: "",
+                    options: [.regularExpression, .caseInsensitive])
+                let rtfHTML = ExportDocument(title: title, bodyHTML: rtfBody, stylesheets: sheets).render()
                 let pasteboard = NSPasteboard.general
                 pasteboard.clearContents()
                 pasteboard.setString(html, forType: .html)

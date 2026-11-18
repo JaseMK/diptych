@@ -75,10 +75,12 @@ private func tidyMarked(_ marked: String) -> (text: String, marked: String)? {
     #expect(out == "| a      | b   |\n| ------ | --- |\n| x \\| y | z   |")
 }
 
-@Test func tidyDoesNotSplitPipesInCodeSpans() {
-    let text = "| cmd | note |\n|---|---|\n| `a|b` | ok |\n| ``x | y`` | hi |"
+@Test func tidySplitsPipesInCodeSpansLikeGFM() {
+    // GFM: only an escaped pipe stays inside a cell, even within backticks.
+    let text = "| cmd | note |\n|---|---|\n| `a\\|b` | ok |"
     let out = tidy(text, cursor: 0)?.text
-    #expect(out == "| cmd       | note |\n| --------- | ---- |\n| `a|b`     | ok   |\n| ``x | y`` | hi   |")
+    #expect(out == "| cmd    | note |\n| ------ | ---- |\n| `a\\|b` | ok   |")
+    #expect(TableFormatter.separators(in: Array("| `a|b` |".utf16)).count == 3)
 }
 
 @Test func tidyCountsWideCharactersAsTwoColumns() {

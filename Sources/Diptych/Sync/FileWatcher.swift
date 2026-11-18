@@ -4,9 +4,9 @@ import Foundation
 /// (atomic saves swap the inode), deleted or moved away.
 ///
 /// A `DispatchSource` watches one open file descriptor, which follows the *inode*. After any event the
-/// watcher closes it and re-opens the *path*, retrying for a couple of seconds if the path is briefly
-/// absent (editors that save by write-temp-then-rename). If the file stays gone the watcher stays quiet
-/// and the window keeps showing what it has.
+/// watcher closes it and re-opens the *path*, retrying quickly while the path is briefly
+/// absent (editors that save by write-temp-then-rename), then every 2 s until the file reappears.
+/// Meanwhile the window keeps showing what it has.
 @MainActor
 final class FileWatcher {
     var onChange: (@MainActor () -> Void)?
@@ -44,13 +44,14 @@ final class FileWatcher {
         guard let url else { return }
         let fd = open(url.path, O_EVTONLY)
         guard fd >= 0 else {
-            // Path momentarily missing (atomic replace in progress, or really gone): retry a few times.
-            guard retries > 0 else { return }
+            // Path momentarily missing (atomic replace in progress): retry quickly a few times, then
+            // keep checking slowly in case the file is recreated later (sync clients, build tools).
             let gen = generation
+            let delay: Duration = retries > 0 ? .milliseconds(300) : .seconds(2)
             Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(300))
+                try? await Task.sleep(for: delay)
                 guard let self, self.generation == gen else { return }
-                self.arm(retries: retries - 1)
+                self.arm(retries: max(0, retries - 1))
                 // If the file reappeared, report it: it may have been replaced.
                 if self.source != nil { self.scheduleNotification() }
             }

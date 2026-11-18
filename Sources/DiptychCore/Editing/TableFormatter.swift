@@ -173,15 +173,12 @@ public enum TableFormatter {
         var cells: [Cell]
     }
 
-    /// Offsets of the pipes that separate cells: not escaped and not inside a code span.
+    /// Offsets of the pipes that separate cells: every pipe that is not escaped with `\`. As in GFM (and
+    /// the preview's markdown-it), a pipe inside a code span still splits the cell unless it is escaped.
     static func separators(in u: [UInt16]) -> [Int] {
-        let spans = LinkEditing.codeSpans(in: u)
         var result: [Int] = []
         var i = 0
-        var s = 0
         while i < u.count {
-            while s < spans.count, spans[s].upperBound <= i { s += 1 }
-            if s < spans.count, spans[s].contains(i) { i = spans[s].upperBound; continue }
             if u[i] == 0x5C { i += 2; continue }
             if u[i] == 0x7C { result.append(i) }
             i += 1

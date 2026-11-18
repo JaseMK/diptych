@@ -48,7 +48,7 @@ public enum ImageAssets {
     }
 
     /// Makes a path safe as a Markdown link destination: spaces become `%20`, and parentheses, angle
-    /// brackets and `%` are escaped too.
+    /// brackets, `%`, `#` and `?` are escaped too.
     public static func escapeDestination(_ path: String) -> String {
         var out = ""
         for ch in path {
@@ -59,6 +59,8 @@ public enum ImageAssets {
             case "<": out += "%3C"
             case ">": out += "%3E"
             case "%": out += "%25"
+            case "#": out += "%23"
+            case "?": out += "%3F"
             default: out.append(ch)
             }
         }

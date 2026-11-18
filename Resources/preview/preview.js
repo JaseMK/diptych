@@ -351,7 +351,14 @@
         title.block = true;
         title.content = `<p class="callout-title"><svg class="callout-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="${CALLOUT_ICONS[type]}"></path></svg>${CALLOUT_TITLES[type]}</p>\n`;
         if (ch.length === 0 && toks[i + 3] && toks[i + 3].type === "paragraph_close") toks.splice(i + 1, 3, title);
-        else toks.splice(i + 1, 0, title);
+        else {
+          // The marker line was consumed: the body paragraph starts on the next source line.
+          if (p.map && p.map[0] + 1 < p.map[1]) {
+            p.map[0] += 1;
+            if (p.attrGet("data-line-start") !== null) p.attrSet("data-line-start", String(p.map[0]));
+          }
+          toks.splice(i + 1, 0, title);
+        }
       }
     });
 
@@ -807,9 +814,17 @@
 
   /** Remove anything executable from mermaid's SVG (it already sanitises labels in "strict" mode). */
   function scrubSvg(svg) {
+    // DOMPurify first (exported HTML has no CSP to fall back on), then a belt-and-braces pass.
+    if (root.DOMPurify && root.DOMPurify.sanitize) {
+      svg = root.DOMPurify.sanitize(svg, {
+        USE_PROFILES: { svg: true, svgFilters: true, html: true },
+        ADD_TAGS: ["style", "foreignObject"],
+        FORBID_TAGS: ["animate", "set", "animateMotion", "animateTransform", "script"],
+      });
+    }
     const tpl = document.createElement("template");
     tpl.innerHTML = svg;
-    for (const el of tpl.content.querySelectorAll("script, iframe, object, embed")) el.remove();
+    for (const el of tpl.content.querySelectorAll("script, iframe, object, embed, animate, set")) el.remove();
     for (const el of tpl.content.querySelectorAll("*")) {
       for (const a of Array.from(el.attributes)) {
         const n = a.name.toLowerCase();

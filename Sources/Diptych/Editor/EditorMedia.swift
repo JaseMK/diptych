@@ -32,6 +32,9 @@ enum EditorMedia {
     static func markdown(forDropped files: [URL], documentURL: URL) throws -> String {
         let folder = documentURL.deletingLastPathComponent().resolvingSymlinksInPath()
         var items: [String] = []
+        var copied: [URL] = []
+        // All or nothing: if a later copy fails, remove the copies already made so no orphans are left.
+        defer { if items.count < files.count { for url in copied { try? FileManager.default.removeItem(at: url) } } }
         for file in files {
             let source = file.resolvingSymlinksInPath()
             if ImageAssets.isImageFile(source) {
@@ -40,6 +43,7 @@ enum EditorMedia {
                     let name = ImageAssets.uniqueName(source.lastPathComponent) { exists(folder, $0) }
                     target = folder.appendingPathComponent(name)
                     try FileManager.default.copyItem(at: source, to: target)
+                    copied.append(target)
                 }
                 items.append(ImageAssets.imageMarkdown(relativePath: ImageAssets.relativePath(from: folder, to: target)))
             } else {

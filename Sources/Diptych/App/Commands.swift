@@ -106,7 +106,7 @@ struct DiptychCommands: Commands {
             .disabled(editingDisabled)
             Divider()
             Button("Tidy Table") { model?.tidyTable() }
-                .keyboardShortcut("t", modifiers: [.command, .option])
+                .keyboardShortcut("t", modifiers: [.command, .control])   // ⌥⌘T is Show/Hide Toolbar
                 .disabled(editingDisabled)
         }
     }

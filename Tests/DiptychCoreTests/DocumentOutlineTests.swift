@@ -97,3 +97,21 @@ private func titles(_ text: String) -> [String] { Outline.entries(in: text).map(
     #expect(e.count == 400)
     #expect(Date().timeIntervalSince(start) < 1.0)
 }
+
+@Suite struct OutlineFrontMatterRuleTests {
+    @Test func unclosedOpeningRuleIsNotFrontMatter() {
+        let entries = Outline.entries(in: "---\n# Title\n\nText\n")
+        #expect(entries.map(\.title) == ["Title"])
+    }
+
+    @Test func nonYAMLBetweenRulesIsNotFrontMatter() {
+        let entries = Outline.entries(in: "---\nJust a sentence\n---\n# Next\n")
+        #expect(entries.map(\.title) == ["Just a sentence", "Next"])
+    }
+
+    @Test func closedYAMLFrontMatterIsSkipped() {
+        let entries = Outline.entries(in: "---\ntitle: x\n---\n# Real\n")
+        #expect(entries.map(\.title) == ["Real"])
+        #expect(entries.first?.line == 3)
+    }
+}
