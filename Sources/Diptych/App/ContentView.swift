@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import DiptychCore
 
 struct ContentView: View {
@@ -68,6 +69,7 @@ struct ContentView: View {
                 model.sync.isEnabled = syncScrolling
                 model.applyReadingSettings(Preferences.decodeReadingSettings(readingJSON))
                 model.viewModeDidChange(model.viewMode)
+                if document.encoding == .utf8Lossy { warnAboutDamagedText() }
             }
             .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
             .onChange(of: fileURL) { _, newValue in model.fileURLChanged(newValue) }
@@ -80,6 +82,26 @@ struct ContentView: View {
             .onChange(of: fontSize) { _, newValue in model.applyFontSize(newValue) }
             .onChange(of: spellChecking) { _, newValue in model.applySpellChecking(newValue) }
             .onChange(of: syncScrolling) { _, newValue in model.applySyncScrolling(newValue) }
+    }
+
+    /// The file is mostly UTF-8 but has bytes that are not valid text. They are shown as "�", and
+    /// saving would write "�" in their place, so say so before the user edits anything.
+    private func warnAboutDamagedText() {
+        let name = fileURL?.lastPathComponent ?? "This document"
+        DispatchQueue.main.async {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "\(name) contains damaged characters"
+            alert.informativeText = "Some bytes in this file are not valid text. They are shown as \u{FFFD}. "
+                + "If you save the file, they will be replaced by \u{FFFD} permanently. "
+                + "Close without saving if you need to keep the original bytes."
+            alert.addButton(withTitle: "OK")
+            if let window = model.editor.view.window {
+                alert.beginSheetModal(for: window)
+            } else {
+                alert.runModal()
+            }
+        }
     }
 
     private var modeBinding: Binding<ViewMode> {

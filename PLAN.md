@@ -711,3 +711,20 @@ files under `Sources/DiptychCore/Document/`, new test files `Tests/DiptychCoreTe
 3. Lead merges in the order E → P → M, builds, tests, and wires anything left over.
 4. Review (Opus 5.5, medium) and QA (Sonnet 5.5, medium, computer use on scratch copies of the fixtures) in
    parallel; lead fixes findings, rebuilds, installs, checks visually, commits and tags `v1.1.0`.
+
+---
+
+## 9. Future versions (backlog)
+
+Recorded 2026-11-19. The user is using v1.1 day to day for about a week before choosing what comes next.
+
+- **Multiple files in tabs** (requested): several documents in one window, switched with tabs. Note that
+  macOS window tabs (Window ▸ Merge All Windows) already work with `DocumentGroup`; the request may be
+  met by enabling and polishing those (tab bar shown by default, ⌘⇧[ / ⌘⇧] to switch) before
+  building anything custom. Confirm with the user which they want.
+- Quick Look extension (press Space on a `.md` file in Finder). Needs Xcode to build an app extension.
+- `diptych` terminal command to open files.
+- Optional setting to block remote images in the preview (opening a downloaded file currently
+  fetches any `http(s)` images it references, which tells their server the file was opened).
+- Remember the outline sidebar's width; Tab to move between table cells.
+- Signed and notarised build for sharing (needs a paid Apple Developer account).
