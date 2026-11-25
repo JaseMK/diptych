@@ -171,12 +171,17 @@ public enum PreviewMessage: Equatable, Sendable {       // decoded from JS postM
 | `Diptych.render(markdown: string)` | Render into `#content`. Keep scroll position stable. Post `rendered` when done. |
 | `Diptych.scrollToLine(line: number)` | Scroll instantly so fractional source `line` is at the top of the viewport. Must **not** post a `scroll` message for the scroll it causes. |
 | `Diptych.renderForExport(markdown: string) → string` | Return sanitised, highlighted HTML for the body, with **original** (un-rewritten) URLs and no `data-line-*` attributes. |
+| `Diptych.find(query: string, {caseSensitive?, highlightOnly?}) → {index, count, capped}` | Highlight every match of `query` in the rendered text (CSS Custom Highlight API: `dt-find` for all matches, `dt-find-current` for the current one; nothing is added to the DOM). Case-insensitive unless `caseSensitive`. Matches may span inline elements but not blocks. The first match from the previous current match (or the viewport top) becomes current and is scrolled into view; `highlightOnly` highlights without a current match or scrolling (Split-view mirror). `index` is the 0-based current match, -1 for none; `capped` is true at 10 000 matches. A later `render` re-runs the search and posts `find-status` (below). |
+| `Diptych.findStep(direction: number) → {index, count, capped}` | Move to the next (`> 0`) or previous match, wrapping; scrolls it into view (opening a closed `<details>` that holds it). |
+| `Diptych.clearFind()` | Remove all find highlights and forget the search. |
+| `Diptych.selectedText() → string` | The page's text selection (for ⌘E, Use Selection for Find). |
 
 | Message (JS → Swift, `window.webkit.messageHandlers.diptych.postMessage`) | When |
 |---|---|
 | `{type: "ready"}` | Once the page and libraries have loaded. Swift queues `render` calls until this arrives. |
 | `{type: "rendered"}` | After each `render`. |
 | `{type: "scroll", line: number}` | On user scroll, throttled to one per animation frame. `line` is the fractional source line at the top of the viewport. |
+| `{type: "find-status", index, count, capped}` | After a `render` or a late Mermaid diagram changed the text under an active search. Not part of `PreviewMessage`; `PreviewController` handles it directly. |
 
 ### 3.3 Rendered HTML conventions
 - Every block element produced from a markdown-it token with a `map` gets
@@ -751,8 +756,12 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
 - Builds on the existing `LinkPolicy` `.openDocument` handling of relative `.md` links.
 
 ### 10.3 Search everywhere
-- **Find in the preview:** Find (⌘F) works only in the editor today, so Preview-only mode has no search.
-  Highlight matches in the preview, and in Split view keep them in step with the editor's matches.
+- **Find in the preview** *(built)*: Preview-only mode has its own find bar (⌘F, ⌘G, ⇧⌘G, ⌘E; Return / ⇧Return / Esc;
+  Match Case) above the web view (`PreviewController+Find.swift`, `PreviewFindBar.swift`). In Split view the editor's
+  NSTextFinder bar stays the UI and `WindowModel` mirrors its search string into the preview (all matches
+  highlighted, no current match). A 5 Hz timer runs only in Split and reads the find bar's search field.
+  Limits: the editor's Ignore Case and search-method options are not mirrored (the preview matches plain text,
+  case-insensitively), and the highlight lags the bar by up to 0.2 s.
 - **Find and Replace:** a proper UI with regex and case options.
 - **Find in Folder (⇧⌘F):** once 10.2 exists.
 
