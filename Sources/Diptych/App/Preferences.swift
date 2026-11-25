@@ -9,6 +9,7 @@ enum Preferences {
     static let spellChecking = "spellChecking"          // Bool
     static let showOutline = "showOutline"              // Bool
     static let showStatusBar = "showStatusBar"          // Bool
+    static let outlineWidth = "outlineWidth"            // Double, points (last width the user dragged to)
     static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
 
     static let defaultViewModeDefault = ViewMode.split.rawValue
@@ -18,6 +19,8 @@ enum Preferences {
     static let spellCheckingDefault = false
     static let showOutlineDefault = false
     static let showStatusBarDefault = true
+    static let outlineWidthDefault: Double = 220
+    static let outlineWidthRange: ClosedRange<Double> = 140...420
     static let readingSettingsDefault = encodeReadingSettings(.default)
 
     /// Decodes the stored JSON; anything unreadable falls back to the defaults.
@@ -36,6 +39,10 @@ enum Preferences {
 
     static func clampFontSize(_ size: Double) -> Double {
         min(max(size, fontSizeRange.lowerBound), fontSizeRange.upperBound)
+    }
+
+    static func clampOutlineWidth(_ width: Double) -> CGFloat {
+        CGFloat(min(max(width, outlineWidthRange.lowerBound), outlineWidthRange.upperBound))
     }
 
     /// Preview zoom that tracks the editor font size (14 pt = 100 %).
