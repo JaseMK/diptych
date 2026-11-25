@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diptych: a small Markdown reader and editor for macOS</title>
+  <meta name="description" content="Diptych is a free, open source macOS app for reading and lightly editing single Markdown files. Raw Markdown on the left, rendered preview on the right.">
+  <meta property="og:title" content="Diptych">
+  <meta property="og:description" content="Raw Markdown on the left, rendered preview on the right. A free, open source Mac app for single Markdown files.">
+  <meta property="og:image" content="assets/icon-512.png">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon-512.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;0,700;0,800;1,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!--
+    Placeholders to replace before publishing (search for "YOUR-"):
+      https://github.com/YOUR-GITHUB-USER/diptych  – the source repository
+      https://buymeacoffee.com/YOUR-BMC-USER       – your Buy Me a Coffee page
+  -->
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="hero">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="#top">
+        <img src="assets/favicon.png" alt="" width="28" height="28">
+        Diptych
+      </a>
+      <ul>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#shortcuts">Shortcuts</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="https://github.com/YOUR-GITHUB-USER/diptych">Source</a></li>
+        <li><a class="coffee coffee--small" href="https://buymeacoffee.com/YOUR-BMC-USER">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm12 1h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          Buy me a coffee</a></li>
+      </ul>
+    </nav>
+
+    <div class="hero__intro" id="top">
+      <h1>Open a Markdown file.<br> See it both ways.</h1>
+      <p class="lede">Diptych is a small, native Mac app for reading and lightly editing one Markdown file at a time. Raw text on the left, the rendered page on the right. No vaults, no workspaces: double-click a <code>.md</code> file and it opens.</p>
+      <div class="actions">
+        <a class="button button--primary" href="https://github.com/YOUR-GITHUB-USER/diptych/releases/latest">Download for Mac</a>
+        <a class="button button--ghost" href="https://github.com/YOUR-GITHUB-USER/diptych">View the source</a>
+      </div>
+      <p class="fineprint">Version 1.1.4. Free and open source. macOS 15 Sequoia or later, Apple Silicon.</p>
+    </div>
+
+    <figure class="demo" aria-label="Try it: a live Markdown editor and preview">
+      <div class="demo__bar">
+        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="demo__title">notes.md</span>
+        <div class="segmented" role="group" aria-label="View mode">
+          <button type="button" data-mode="editor" aria-pressed="false" title="Editor only (⌘1)">Editor</button>
+          <button type="button" data-mode="split" aria-pressed="true" title="Split (⌘2)">Split</button>
+          <button type="button" data-mode="preview" aria-pressed="false" title="Preview only (⌘3)">Preview</button>
+        </div>
+      </div>
+      <div class="demo__panes" data-mode="split">
+        <div class="pane pane--raw">
+        <label class="sr-only" for="source">Markdown source</label>
+        <pre class="raw__colour" id="highlight" aria-hidden="true"></pre>
+        <textarea id="source" class="raw__input" spellcheck="false"># Trip to Lisbon
+
+Things to sort out **before Friday**:
+
+- [x] Book the flights
+- [ ] Find somewhere near *Alfama*
+- [ ] Ask Ana about the `tram 28` trick
+
+&gt; [!NOTE]
+&gt; Pastéis de Belém closes at 11pm.
+
+| Day | Plan |
+|-----|------|
+| Sat | Castelo, then LX Factory |
+| Sun | Sintra by train |
+
+Edit this side. The other side keeps up.</textarea>
+        </div>
+        <div class="hinge" aria-hidden="true"><span></span><span></span></div>
+        <div class="pane pane--rendered" id="rendered" aria-live="polite"></div>
+      </div>
+      <figcaption>This is a live demo: type on the left.</figcaption>
+    </figure>
+  </header>
+
+  <main id="main">
+    <section class="section" id="features" aria-labelledby="features-h">
+      <h2 id="features-h">What it does</h2>
+      <p class="section__lede">Everything a single file needs, and nothing that asks you to reorganise how you keep your notes.</p>
+
+      <div class="features">
+        <div class="feature-group">
+          <h3>Reading</h3>
+          <ul>
+            <li><strong>Editor, Split or Preview</strong>, with the two sides scrolling together.</li>
+            <li><strong>GitHub-flavoured rendering</strong>: tables, task lists, footnotes, syntax-coloured code.</li>
+            <li><strong>Mermaid diagrams, KaTeX maths and callouts</strong> like <code>&gt; [!NOTE]</code>. Front matter shows as a table.</li>
+            <li><strong>An outline sidebar</strong> of headings. Click one to jump; the current section stays highlighted.</li>
+            <li><strong>Reading settings</strong>: system, serif or monospaced type, text width, and Light, Dark or Sepia.</li>
+          </ul>
+        </div>
+        <div class="feature-group">
+          <h3>Writing</h3>
+          <ul>
+            <li><strong>A Format menu</strong> for links, headings and tidying tables, each with a shortcut.</li>
+            <li><strong>Tables you can Tab through.</strong> Cells re-align as you go, and Return adds a row.</li>
+            <li><strong>Lists that behave</strong>: Return continues them, Tab and Shift-Tab indent a whole item.</li>
+            <li><strong>Paste a URL over a selection</strong> to make a link. Paste or drop an image to save it beside the file.</li>
+            <li><strong>A status bar</strong> with words, characters and reading time, for the whole file or the selection.</li>
+          </ul>
+        </div>
+        <div class="feature-group">
+          <h3>Files</h3>
+          <ul>
+            <li><strong>One window per file</strong>, with Save, Autosave, Revert, Recent Documents and versions from macOS.</li>
+            <li><strong>Reloads automatically</strong> when another app changes the file. Unsaved edits are never thrown away.</li>
+            <li><strong>Export as HTML or PDF</strong>, Print, or Copy as Rich Text to paste into mail and docs.</li>
+            <li><strong>Keeps your file as it was</strong>: UTF-8, with the original line endings.</li>
+            <li><strong>Works offline.</strong> Everything it needs to render is inside the app.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="shortcuts" aria-labelledby="shortcuts-h">
+      <h2 id="shortcuts-h">Keyboard shortcuts</h2>
+      <p class="section__lede">The ones you will use most. The full list is in the README.</p>
+      <dl class="shortcuts">
+        <div><dt><kbd>⌘1</kbd> <kbd>⌘2</kbd> <kbd>⌘3</kbd></dt><dd>Editor only, Split, Preview only</dd></div>
+        <div><dt><kbd>⌃⌘S</kbd></dt><dd>Show or hide the outline</dd></div>
+        <div><dt><kbd>⌘B</kbd> <kbd>⌘I</kbd></dt><dd>Bold, italic</dd></div>
+        <div><dt><kbd>⌘K</kbd></dt><dd>Make a link</dd></div>
+        <div><dt><kbd>⌥⌘1</kbd>–<kbd>⌥⌘6</kbd></dt><dd>Heading 1 to 6 (<kbd>⌥⌘0</kbd> for a paragraph)</dd></div>
+        <div><dt><kbd>⌃⌘T</kbd></dt><dd>Tidy the table around the cursor</dd></div>
+        <div><dt><kbd>⌥⇧⌘C</kbd></dt><dd>Copy as Rich Text</dd></div>
+        <div><dt><kbd>⇧⌘E</kbd> <kbd>⌥⌘E</kbd></dt><dd>Export as HTML, export as PDF</dd></div>
+      </dl>
+    </section>
+
+    <section class="section" id="install" aria-labelledby="install-h">
+      <h2 id="install-h">Install</h2>
+      <div class="install">
+        <div>
+          <h3>Download</h3>
+          <ol class="steps">
+            <li>Download <code>Diptych.zip</code> from the <a href="https://github.com/YOUR-GITHUB-USER/diptych/releases/latest">latest release</a> and unzip it.</li>
+            <li>Move <strong>Diptych</strong> to your Applications folder.</li>
+            <li>The app isn't notarised yet, so macOS will stop it the first time. Open <strong>System Settings ▸ Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong>. You only need to do this once.</li>
+          </ol>
+        </div>
+        <div>
+          <h3>Build it yourself</h3>
+          <p>You need the Swift 6 toolchain. Xcode isn't required; the Command Line Tools are enough.</p>
+<pre><code>git clone https://github.com/YOUR-GITHUB-USER/diptych.git
+cd diptych
+make install</code></pre>
+          <p>This builds a release copy into <code>~/Applications</code>.</p>
+        </div>
+        <div>
+          <h3>Make it the default</h3>
+          <p>Select any <code>.md</code> file in Finder, press <kbd>⌘I</kbd>, choose Diptych under <strong>Open with</strong>, then click <strong>Change All…</strong></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="support" aria-labelledby="support-h">
+      <div class="support__inner">
+        <h2 id="support-h">Diptych is free, and stays free.</h2>
+        <p>There's no paid version and nothing to unlock. If it has become part of your day and you'd like to say thanks, you can buy me a coffee. It's entirely optional, and very much appreciated.</p>
+        <a class="coffee" href="https://buymeacoffee.com/YOUR-BMC-USER">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm12 1h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          Buy me a coffee
+        </a>
+        <p class="support__other">Not a coffee person? A bug report or a star on <a href="https://github.com/YOUR-GITHUB-USER/diptych">GitHub</a> helps too.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p><img src="assets/favicon.png" alt="" width="20" height="20"> Diptych 1.1.4</p>
+    <ul>
+      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych">Source code</a></li>
+      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych/issues">Report a bug</a></li>
+      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych/releases">Release notes</a></li>
+      <li><a href="https://buymeacoffee.com/YOUR-BMC-USER">Buy me a coffee</a></li>
+    </ul>
+  </footer>
+
+  <script src="demo.js"></script>
+</body>
+</html>
