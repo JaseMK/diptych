@@ -231,6 +231,10 @@ final class WindowModel: ObservableObject {
         editor.setSpellChecking(enabled)
     }
 
+    func applyAutoPair(_ enabled: Bool) {
+        editor.setAutoPair(enabled)
+    }
+
     /// Enables/disables scroll sync; re-aligns the preview when turned on.
     func applySyncScrolling(_ enabled: Bool) {
         let wasEnabled = sync.isEnabled

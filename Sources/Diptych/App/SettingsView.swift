@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
+    @AppStorage(Preferences.autoPair) private var autoPair = Preferences.autoPairDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
 
     private var reading: Binding<ReadingSettings> {
@@ -34,6 +35,7 @@ struct SettingsView: View {
 
             Toggle("Sync scrolling between editor and preview", isOn: $syncScrolling)
             Toggle("Check spelling while typing", isOn: $spellChecking)
+            Toggle("Auto-pair brackets and wrap selections", isOn: $autoPair)
 
             Section("Preview") {
                 Picker("Font:", selection: reading.font) {

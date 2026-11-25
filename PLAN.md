@@ -726,7 +726,7 @@ Recorded 2026-11-19. The user is using v1.1 day to day for about a week before c
 - `diptych` terminal command to open files.
 - Optional setting to block remote images in the preview (opening a downloaded file currently
   fetches any `http(s)` images it references, which tells their server the file was opened).
-- Remember the outline sidebar's width; Tab to move between table cells.
+- Remember the outline sidebar's width. (Tab between table cells is done, §10.4.)
 - Signed and notarised build for sharing (needs a paid Apple Developer account).
 
 ## 10. Roadmap to a respected Mac Markdown app
@@ -757,11 +757,16 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
 - **Find in Folder (⇧⌘F):** once 10.2 exists.
 
 ### 10.4 Writing comfort
-- **Auto-pairing:** `**`, `` ` ``, `[]`, `()`. Typing `*`, `_` or `` ` `` with text selected wraps the selection.
+- **Auto-pairing:** ✅ done. `(`, `[` and `` ` `` are paired (not `*`, `_`, `"` or `'`, and never inside a word, an
+  inline code span or a code block); typing the closer moves over it and Backspace between a pair deletes both.
+  Typing `*`, `_`, `` ` ``, `~`, `=`, `(` or `[` with text selected on one line wraps the selection. Setting
+  "Auto-pair brackets and wrap selections" (on by default). Logic in `AutoPair.swift`.
 - **Focus mode:** dim everything except the current paragraph.
 - **Typewriter mode:** keep the cursor line vertically centred.
 - **Smart paste:** rich text and HTML from a browser or Google Docs is converted to Markdown.
-- **Table editing:** Tab and ⇧Tab move between cells (§9), and new rows and columns are added automatically.
+- **Table editing:** ✅ Tab and ⇧Tab move between cells, Tab in the last cell adds a row, Return adds a row
+  below (and leaves the table from an empty last row); the table is re-tidied on each move. Logic in
+  `TableNavigation.swift`. Still to do: adding and removing columns.
 - **Optional inline rendering in the editor:** hide the syntax markers and show headings at size, like Bear
   or MarkEdit. This is the largest item, so do it last.
 

@@ -7,6 +7,7 @@ enum Preferences {
     static let fontSize = "editorFontSize"              // Double, points
     static let syncScrolling = "syncScrolling"          // Bool
     static let spellChecking = "spellChecking"          // Bool
+    static let autoPair = "autoPair"                    // Bool
     static let showOutline = "showOutline"              // Bool
     static let showStatusBar = "showStatusBar"          // Bool
     static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
@@ -16,6 +17,7 @@ enum Preferences {
     static let fontSizeRange: ClosedRange<Double> = 11...24
     static let syncScrollingDefault = true
     static let spellCheckingDefault = false
+    static let autoPairDefault = true
     static let showOutlineDefault = false
     static let showStatusBarDefault = true
     static let readingSettingsDefault = encodeReadingSettings(.default)

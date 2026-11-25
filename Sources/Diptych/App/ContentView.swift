@@ -14,6 +14,7 @@ struct ContentView: View {
     @AppStorage(Preferences.fontSize) private var fontSize = Preferences.fontSizeDefault
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
+    @AppStorage(Preferences.autoPair) private var autoPair = Preferences.autoPairDefault
     @AppStorage(Preferences.showOutline) private var showOutline = Preferences.showOutlineDefault
     @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
@@ -65,6 +66,7 @@ struct ContentView: View {
                 model.attach(text: $document.text, fileURL: fileURL)
                 model.applyFontSize(fontSize)
                 model.applySpellChecking(spellChecking)
+                model.applyAutoPair(autoPair)
                 model.editor.setEditable(isEditable)
                 model.sync.isEnabled = syncScrolling
                 model.applyReadingSettings(Preferences.decodeReadingSettings(readingJSON))
@@ -81,6 +83,7 @@ struct ContentView: View {
             .onChange(of: readingJSON) { _, newValue in model.applyReadingSettings(Preferences.decodeReadingSettings(newValue)) }
             .onChange(of: fontSize) { _, newValue in model.applyFontSize(newValue) }
             .onChange(of: spellChecking) { _, newValue in model.applySpellChecking(newValue) }
+            .onChange(of: autoPair) { _, newValue in model.applyAutoPair(newValue) }
             .onChange(of: syncScrolling) { _, newValue in model.applySyncScrolling(newValue) }
     }
 
