@@ -1,6 +1,7 @@
 /*
  * Diptych preview renderer. Implements the PLAN.md section 3.2 API:
  *   window.Diptych.render(markdown) / scrollToLine(line) / renderForExport(markdown)
+ *   plus find(query, opts) / findStep(direction) / clearFind() / selectedText() (PLAN.md 10.3)
  * and posts {type: "ready" | "rendered" | "scroll"} to window.webkit.messageHandlers.diptych.
  *
  * Structure:
@@ -570,7 +571,279 @@
     return out.join(", ");
   }
 
-  const core = { monotonicIndices, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
+  // --- Find in the preview -----------------------------------------------------------------------
+  // Pure matching (findInSegments) plus a small DOM layer (createFinder). The DOM layer only needs
+  // a document with createTreeWalker/createRange, so Tests/js/find.test.js drives it with a fake.
+
+  const FIND_LIMIT = 10000;
+  const FIND_SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "HEAD", "TITLE"]);
+  // A match never spans two of these (a heading and the next paragraph, two table cells, ...).
+  // Inline elements (strong, em, a, code, span, ...) are transparent, and so is a soft line break.
+  const FIND_BLOCK_TAGS = new Set([
+    "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "CAPTION", "DD", "DETAILS", "DIV", "DL", "DT",
+    "FIELDSET", "FIGCAPTION", "FIGURE", "FOOTER", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER", "HR",
+    "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION", "SUMMARY", "TABLE", "TBODY", "TD", "TFOOT", "TH",
+    "THEAD", "TR", "UL",
+  ]);
+
+  const isFindSpace = (c) => /\s/.test(c);
+  function foldChar(c, caseSensitive) {
+    if (caseSensitive) return c;
+    const lower = c.toLowerCase();
+    return lower.length === 1 ? lower : c; // one UTF-16 unit in, one out, so offsets stay valid
+  }
+
+  /** Normalise a query: whitespace runs become one space, ends are trimmed, case folded. */
+  function normaliseQuery(query, caseSensitive) {
+    let out = "";
+    let pendingSpace = false;
+    for (const c of String(query == null ? "" : query)) {
+      if (isFindSpace(c)) { pendingSpace = out.length > 0; continue; }
+      if (pendingSpace) { out += " "; pendingSpace = false; }
+      for (let i = 0; i < c.length; i++) out += foldChar(c[i], caseSensitive);
+    }
+    return out;
+  }
+
+  /**
+   * Find `query` in text split into segments (the text nodes of a document, in order).
+   * `segments` is [{text, group}]: matches may span consecutive segments that share a `group`
+   * (inline markup inside one block) but never cross groups. Whitespace runs match any whitespace,
+   * so a soft line break matches a space. Returns non-overlapping matches in document order as
+   * {s0, o0, s1, o1}: start segment index and offset, end segment index and (exclusive) offset.
+   */
+  function findInSegments(segments, query, opts) {
+    const caseSensitive = !!(opts && opts.caseSensitive);
+    const limit = (opts && opts.limit) || FIND_LIMIT;
+    const q = normaliseQuery(query, caseSensitive);
+    const matches = [];
+    if (!q) return matches;
+    let i = 0;
+    while (i < segments.length && matches.length < limit) {
+      let j = i + 1;
+      while (j < segments.length && segments[j].group === segments[i].group) j++;
+      // Fold the group's text into one string, remembering where each character came from.
+      let hay = "";
+      const seg = [];
+      const off = [];
+      let prevSpace = true; // drops leading whitespace
+      for (let k = i; k < j; k++) {
+        const text = segments[k].text;
+        for (let o = 0; o < text.length; o++) {
+          let c = text[o];
+          if (isFindSpace(c)) {
+            if (prevSpace) continue;
+            c = " ";
+            prevSpace = true;
+          } else {
+            prevSpace = false;
+            c = foldChar(c, caseSensitive);
+          }
+          hay += c;
+          seg.push(k);
+          off.push(o);
+        }
+      }
+      let from = 0;
+      for (;;) {
+        const at = hay.indexOf(q, from);
+        if (at < 0) break;
+        const last = at + q.length - 1;
+        matches.push({ s0: seg[at], o0: off[at], s1: seg[last], o1: off[last] + 1 });
+        if (matches.length >= limit) break;
+        from = at + q.length;
+      }
+      i = j;
+    }
+    return matches;
+  }
+
+  /**
+   * Find-in-page for a DOM subtree, drawn with the CSS Custom Highlight API (nothing is added to the
+   * DOM, so exports and copies never contain highlights).
+   * env: {document, root, highlights, Highlight, scrollToRange(range), isBelowViewportTop(range)?,
+   *       onRefresh(status)?}
+   */
+  function createFinder(env) {
+    const ALL = "dt-find";
+    const CURRENT = "dt-find-current";
+    let query = "";
+    let caseSensitive = false;
+    let highlightOnly = false;
+    let suspended = false;
+    let ranges = [];
+    let current = -1;
+    let capped = false;
+
+    const status = () => ({ index: current, count: ranges.length, capped });
+
+    function blockOf(node) {
+      let el = node.parentNode;
+      while (el && el !== env.root) {
+        if (el.tagName && FIND_BLOCK_TAGS.has(String(el.tagName).toUpperCase())) return el;
+        el = el.parentNode;
+      }
+      return env.root;
+    }
+
+    /** Text nodes under root as segments; a <br> and a block boundary both end a group. */
+    function collect() {
+      const walker = env.document.createTreeWalker(env.root, 1 | 4, {
+        acceptNode(n) {
+          if (n.nodeType !== 1) return 1;
+          const tag = String(n.tagName).toUpperCase();
+          if (FIND_SKIP_TAGS.has(tag)) return 2; // skip the whole subtree
+          if (n.hasAttribute && n.hasAttribute("hidden")) return 2;
+          if (typeof n.className === "string" && /(^|\s)katex-mathml(\s|$)/.test(n.className)) return 2;
+          return 1;
+        },
+      });
+      const segments = [];
+      const nodes = [];
+      let breaks = 0;
+      const keys = new Map(); // block element -> (<br> count -> group key)
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.nodeType === 1) {
+          if (String(n.tagName).toUpperCase() === "BR") breaks++;
+          continue;
+        }
+        if (!n.data) continue;
+        const block = blockOf(n);
+        let byBreak = keys.get(block);
+        if (!byBreak) { byBreak = new Map(); keys.set(block, byBreak); }
+        if (!byBreak.has(breaks)) byBreak.set(breaks, {});
+        segments.push({ text: n.data, group: byBreak.get(breaks) });
+        nodes.push(n);
+      }
+      return { segments, nodes };
+    }
+
+    /** Recompute `ranges` from the DOM. */
+    function compute() {
+      const { segments, nodes } = collect();
+      const found = findInSegments(segments, query, { caseSensitive });
+      capped = found.length >= FIND_LIMIT;
+      ranges = found.map((m) => {
+        const r = env.document.createRange();
+        r.setStart(nodes[m.s0], m.o0);
+        r.setEnd(nodes[m.s1], m.o1);
+        return r;
+      });
+      return { found, nodes };
+    }
+
+    // The current match is drawn from its own highlight and left out of the all-matches one: WebKit
+    // does not let a higher-priority highlight override a lower one where they overlap, so the two
+    // must not overlap.
+    function paint() {
+      const hl = env.highlights;
+      if (!hl || !env.Highlight) return;
+      if (suspended || ranges.length === 0) {
+        hl.delete(ALL);
+        hl.delete(CURRENT);
+        return;
+      }
+      const all = new env.Highlight();
+      for (let i = 0; i < ranges.length; i++) if (i !== current) all.add(ranges[i]);
+      hl.set(ALL, all);
+      if (current >= 0 && ranges[current]) hl.set(CURRENT, new env.Highlight(ranges[current]));
+      else hl.delete(CURRENT);
+    }
+
+    function reveal(index) {
+      const r = ranges[index];
+      if (!r) return;
+      // A match inside a closed <details> is not rendered: open it.
+      for (let n = r.startContainer; n; n = n.parentNode) {
+        if (n.tagName && String(n.tagName).toUpperCase() === "DETAILS" && !n.open) n.open = true;
+      }
+      env.scrollToRange(r);
+    }
+
+    /** First match not before the anchor (a text node and offset), or null if the anchor is gone. */
+    function indexAtAnchor(found, nodes, anchor) {
+      const at = nodes.indexOf(anchor.node);
+      if (at < 0) return null;
+      for (let i = 0; i < found.length; i++) {
+        if (found[i].s0 > at || (found[i].s0 === at && found[i].o0 >= anchor.offset)) return i;
+      }
+      return 0;
+    }
+
+    return {
+      /**
+       * Highlight every match of `query`. By default the first match from the previous current match
+       * (or from the top of the viewport) becomes current and is scrolled into view. With
+       * {highlightOnly: true} all matches are highlighted and none is current (split view mirror).
+       */
+      find(q, opts) {
+        opts = opts || {};
+        const previous = current >= 0 && ranges[current]
+          ? { node: ranges[current].startContainer, offset: ranges[current].startOffset } : null;
+        query = String(q == null ? "" : q);
+        caseSensitive = !!opts.caseSensitive;
+        highlightOnly = !!opts.highlightOnly;
+        suspended = false;
+        const { found, nodes } = compute();
+        current = -1;
+        if (!highlightOnly && ranges.length) {
+          let idx = previous ? indexAtAnchor(found, nodes, previous) : null;
+          if (idx == null) {
+            idx = ranges.findIndex((r) => (env.isBelowViewportTop ? env.isBelowViewportTop(r) : true));
+            if (idx < 0) idx = 0;
+          }
+          current = idx;
+        }
+        paint();
+        if (current >= 0 && opts.scroll !== false) reveal(current);
+        return status();
+      },
+
+      /** Move the current match (direction > 0 next, otherwise previous), wrapping around. */
+      step(direction) {
+        if (ranges.length === 0) return status();
+        const n = ranges.length;
+        const delta = direction > 0 ? 1 : -1;
+        current = current < 0 ? (delta > 0 ? 0 : n - 1) : (((current + delta) % n) + n) % n;
+        highlightOnly = false;
+        paint();
+        reveal(current);
+        return status();
+      },
+
+      /** Remove all highlights and forget the search. */
+      clear() {
+        query = "";
+        ranges = [];
+        current = -1;
+        capped = false;
+        suspended = false;
+        if (env.highlights) { env.highlights.delete(ALL); env.highlights.delete(CURRENT); }
+        return status();
+      },
+
+      /** The document changed: search again, keeping the current match number and the scroll position. */
+      refresh() {
+        if (!query) return status();
+        const keep = current;
+        compute();
+        current = highlightOnly || ranges.length === 0 ? -1 : Math.min(Math.max(keep, 0), ranges.length - 1);
+        paint();
+        const s = status();
+        if (env.onRefresh) env.onRefresh(s);
+        return s;
+      },
+
+      /** Hide highlights without forgetting the search (printing), and bring them back. */
+      suspend() { suspended = true; paint(); },
+      resume() { if (suspended) { suspended = false; if (query) this.refresh(); } },
+
+      get active() { return query !== ""; },
+      status,
+    };
+  }
+
+  const core = { monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -882,6 +1155,7 @@
     el.classList.toggle("mermaid-failed", !res.svg);
     el.classList.add("mermaid-rendered");
     el.innerHTML = mermaidBlockHtml(res);
+    refreshFindSoon();
   }
 
   /**
@@ -976,6 +1250,36 @@
     setScrollTop(lineToOffset(blocks(), l));
   }
 
+  // --- Find ------------------------------------------------------------------------------------
+  const finder = createFinder({
+    document,
+    root: content,
+    highlights: window.CSS && window.CSS.highlights,
+    Highlight: window.Highlight,
+    scrollToRange(range) {
+      const r = range.getBoundingClientRect();
+      const vh = window.innerHeight;
+      if (r.top >= 48 && r.bottom <= vh - 48) return; // already comfortably in view
+      drivenLine = null; // the search, not the editor, is driving now
+      setScrollTop(r.top + scroller().scrollTop - vh * 0.3);
+    },
+    isBelowViewportTop(range) {
+      const r = range.getBoundingClientRect();
+      return (r.width > 0 || r.height > 0) && r.top >= 0;
+    },
+    // The document re-rendered under an active search: tell the host the new match count.
+    onRefresh(status) { post({ type: "find-status", index: status.index, count: status.count, capped: status.capped }); },
+  });
+  let findRefreshTimer = 0;
+  /** Diagrams finish rendering after the text did and replace their placeholders' text nodes. */
+  function refreshFindSoon() {
+    if (!finder.active) return;
+    clearTimeout(findRefreshTimer);
+    findRefreshTimer = setTimeout(function () {
+      try { finder.refresh(); } catch (e) { console.error("Diptych: find refresh failed", e); }
+    }, 150);
+  }
+
   window.Diptych = {
     render(markdown) {
       try {
@@ -996,6 +1300,7 @@
           totalLines = countLines(src);
           lastMarkdown = markdown;
           invalidate();
+          if (finder.active) { try { finder.refresh(); } catch (e) { console.error("Diptych: find refresh failed", e); } }
           // Keep the reading position (the browser may have clamped it while content was swapped).
           if (keepTop > 0) {
             lastTop = keepTop; // pretend we were here, so only a real change counts as programmatic
@@ -1019,12 +1324,43 @@
     /** Printing is always light: re-render diagrams with the light theme, then restore afterwards. */
     async preparePrint() {
       printMode = true;
+      finder.suspend(); // no find highlights on paper
       try { await rethemeMermaid(); } catch (e) { console.error("Diptych.preparePrint failed", e); }
       return true;
     },
     endPrint() {
       printMode = false;
+      try { finder.resume(); } catch (e) { console.error("Diptych.endPrint: find resume failed", e); }
       try { rethemeMermaid(); } catch (e) { console.error("Diptych.endPrint failed", e); }
+    },
+
+    /**
+     * Find in the preview: highlight every match of `query` (case-insensitive unless
+     * {caseSensitive: true}); the first match from the current one or the viewport top becomes
+     * current and is scrolled into view. {highlightOnly: true} highlights without a current match
+     * or scrolling. Returns {index, count, capped}; index is the 0-based current match, -1 for none.
+     */
+    find(query, opts) {
+      try { return finder.find(query, opts); } catch (e) {
+        console.error("Diptych.find failed", e);
+        return { index: -1, count: 0, capped: false };
+      }
+    },
+    /** Move to the next (direction > 0) or previous match, wrapping. Returns {index, count, capped}. */
+    findStep(direction) {
+      try { return finder.step(direction); } catch (e) {
+        console.error("Diptych.findStep failed", e);
+        return { index: -1, count: 0, capped: false };
+      }
+    },
+    /** Remove all find highlights and forget the search. */
+    clearFind() {
+      try { finder.clear(); } catch (e) { console.error("Diptych.clearFind failed", e); }
+    },
+    /** The selected text in the page ("" when none), for Use Selection for Find. */
+    selectedText() {
+      const sel = window.getSelection && window.getSelection();
+      return sel ? String(sel) : "";
     },
 
     scrollToLine(line) {

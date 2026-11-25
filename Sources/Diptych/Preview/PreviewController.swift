@@ -10,8 +10,12 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     weak var sync: PaneSyncing?
 
     let webView: WKWebView
+    /// Holds the web view and the find bar (PreviewController+Find.swift).
+    let container: PreviewContainerView
     /// The view to place in the split.
-    var view: NSView { webView }
+    var view: NSView { container }
+    /// Find in the preview: the find bar in Preview-only mode, and the mirror of the editor's search in Split.
+    private(set) lazy var finder = PreviewFinder(preview: self)
 
     /// File URL of the open document (nil when untitled).
     private(set) var documentURL: URL?
@@ -51,7 +55,9 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         config.userContentController.addUserScript(WKUserScript(source: forwarder, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         #endif
 
-        webView = PreviewWebView(frame: .zero, configuration: config)
+        let web = PreviewWebView(frame: .zero, configuration: config)
+        webView = web
+        container = PreviewContainerView(webView: web)
         super.init()
 
         messageProxy.handler = { [weak self] body in self?.handle(messageBody: body) }
@@ -172,12 +178,18 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
             return
         }
         #endif
+        // Find results the page reports on its own after a re-render (not part of the frozen contract).
+        if let dict = body as? [String: Any], dict["type"] as? String == "find-status" {
+            if let status = FindStatus(dict) { finder.pageDidReport(status) }
+            return
+        }
         guard let message = PreviewMessage(body: body) else { return }
         switch message {
         case .ready:
             isReady = true
             applyReadingSettings()
             if let markdown = currentMarkdown { dispatchRender(markdown) }
+            finder.pageDidBecomeReady()   // after the render: a restarted page loses its highlights
             let waiters = readyWaiters
             readyWaiters = []
             for waiter in waiters { waiter.resume() }

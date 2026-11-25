@@ -19,6 +19,8 @@ final class WindowModel: ObservableObject {
         (UserDefaults.standard.object(forKey: Preferences.showOutline) as? Bool ?? Preferences.showOutlineDefault) ? .all : .detailOnly
 
     private(set) var fileURL: URL?
+    private var findMirrorTimer: Timer?
+    private var mirroredFindString: String?
     private var lastKnownText: String?
     private var textBinding: Binding<String>?
 
@@ -50,6 +52,8 @@ final class WindowModel: ObservableObject {
         }
         fileWatcher.onChange = { [weak self] in self?.externalFileChanged() }
     }
+
+    isolated deinit { findMirrorTimer?.invalidate() }
 
     private var lastTopLine: Double = 0
     private var appliedSettingsAfterFirstRender = false
@@ -258,7 +262,11 @@ final class WindowModel: ObservableObject {
     /// the editor's text while its clip view keeps the same pixel offset, so the top line would drift;
     /// restore the saved source line on the editor first, then align the preview to it.
     func viewModeDidChange(_ mode: ViewMode) {
-        if mode != .preview { editor.focus() }
+        if mode != .preview {
+            preview.finder.hideBar()   // the preview's own find bar is for Preview-only mode
+            editor.focus()
+        }
+        updateFindMirror(for: mode)
         let saved = positionBeforeModeChange ?? editor.currentTopPosition()
         positionBeforeModeChange = nil
         pendingRestore = (saved, false)
@@ -277,6 +285,66 @@ final class WindowModel: ObservableObject {
             restore()
             self.pendingRestore = nil
         }
+    }
+
+    // MARK: Find
+
+    /// Edit ▸ Find. In Preview-only mode the preview's find bar handles it; otherwise the editor's
+    /// NSTextFinder does, and in Split its matches are mirrored into the preview (see below).
+    func performFind(_ action: NSTextFinder.Action) {
+        if viewMode == .preview {
+            preview.finder.perform(action)
+        } else {
+            editor.focus()
+            FindAction.send(action)
+        }
+    }
+
+    /// Split view: the editor's find bar stays the find UI, and whatever it searches for is also
+    /// highlighted in the preview (all matches, no "current" one).
+    ///
+    /// NSTextFinder is not observable, so while in Split a cheap timer (5 Hz, nothing else runs) asks the
+    /// editor's scroll view whether its find bar is showing and what is in the bar's search field. The
+    /// field is read directly (see `editorFindString`), falling back to the shared find pasteboard.
+    /// When the bar closes, the preview's highlights are cleared. Limits: the editor's "Ignore Case"
+    /// and search-method (Contains / Full Word / Regex) options are not visible, so the preview always
+    /// matches plain text case-insensitively; and highlights lag the editor's bar by up to 0.2 s.
+    private func updateFindMirror(for mode: ViewMode) {
+        findMirrorTimer?.invalidate()
+        findMirrorTimer = nil
+        mirroredFindString = nil
+        guard mode == .split else {
+            preview.finder.clearMirror()
+            return
+        }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollEditorFind() }
+        }
+        timer.tolerance = 0.1
+        RunLoop.main.add(timer, forMode: .common)
+        findMirrorTimer = timer
+        pollEditorFind()
+    }
+
+    private func pollEditorFind() {
+        let current = editorFindString()
+        guard current != mirroredFindString else { return }
+        mirroredFindString = current
+        if let current, !current.isEmpty { preview.finder.mirror(current) } else { preview.finder.clearMirror() }
+    }
+
+    /// The editor's current search string while its find bar is showing, else nil.
+    private func editorFindString() -> String? {
+        let scroll = editor.view   // an NSScrollView, which is NSTextFinder's find bar container
+        guard scroll.isFindBarVisible else { return nil }
+        if let field = scroll.findBarView.flatMap(Self.searchField(in:)) { return field.stringValue }
+        return PreviewFinder.findPasteboardString
+    }
+
+    private static func searchField(in view: NSView) -> NSSearchField? {
+        if let field = view as? NSSearchField { return field }
+        for sub in view.subviews { if let found = searchField(in: sub) { return found } }
+        return nil
     }
 
     // MARK: Export

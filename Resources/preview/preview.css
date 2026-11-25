@@ -270,3 +270,17 @@ body {
   html[data-theme="sepia"] .markdown-body blockquote.callout-warning { --callout-color: #8a5a00; }
   html[data-theme="sepia"] .markdown-body blockquote.callout-caution { --callout-color: #b3261e; }
 }
+
+/* Find in the preview (CSS Custom Highlight API; see createFinder in preview.js). Only colour and
+   background are allowed in ::highlight(), so both pairs set the text colour too: they must stay
+   readable over any theme, including inline code and links. Dark mode follows the web view's
+   appearance (which also covers the forced light and sepia themes). Highlights are never in the DOM, so export has none. */
+::highlight(dt-find) { background-color: #ffe27a; color: #1f2328; }
+::highlight(dt-find-current) { background-color: #ff9a1f; color: #000000; }
+@media (prefers-color-scheme: dark) {
+  ::highlight(dt-find) { background-color: #7a5f00; color: #ffffff; }
+  ::highlight(dt-find-current) { background-color: #ffb43c; color: #000000; }
+}
+@media print {
+  ::highlight(dt-find), ::highlight(dt-find-current) { background-color: transparent; color: inherit; }
+}

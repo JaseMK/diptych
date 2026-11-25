@@ -66,21 +66,23 @@ struct DiptychCommands: Commands {
                 .disabled(model == nil)
         }
 
-        // Edit ▸ Find (SwiftUI apps don't get the standard Find items; NSTextView's find bar needs them)
+        // Edit ▸ Find (SwiftUI apps don't get the standard Find items; NSTextView's find bar needs them).
+        // WindowModel routes them: the preview's find bar in Preview-only mode, the editor's otherwise.
         CommandGroup(after: .textEditing) {
             Menu("Find") {
-                Button("Find…") { model?.editor.focus(); FindAction.send(.showFindInterface) }
+                Button("Find…") { model?.performFind(.showFindInterface) }
                     .keyboardShortcut("f", modifiers: .command)
-                Button("Find and Replace…") { model?.editor.focus(); FindAction.send(.showReplaceInterface) }
+                Button("Find and Replace…") { model?.performFind(.showReplaceInterface) }
                     .keyboardShortcut("f", modifiers: [.command, .option])
-                Button("Find Next") { model?.editor.focus(); FindAction.send(.nextMatch) }
+                    .disabled(editingDisabled)   // replacing is editor-only
+                Button("Find Next") { model?.performFind(.nextMatch) }
                     .keyboardShortcut("g", modifiers: .command)
-                Button("Find Previous") { model?.editor.focus(); FindAction.send(.previousMatch) }
+                Button("Find Previous") { model?.performFind(.previousMatch) }
                     .keyboardShortcut("g", modifiers: [.command, .shift])
-                Button("Use Selection for Find") { model?.editor.focus(); FindAction.send(.setSearchString) }
+                Button("Use Selection for Find") { model?.performFind(.setSearchString) }
                     .keyboardShortcut("e", modifiers: .command)
             }
-            .disabled(model == nil || model?.viewMode == .preview)
+            .disabled(model == nil)
         }
 
         // Format
