@@ -18,6 +18,11 @@ final class WindowModel: ObservableObject {
     @Published var columnVisibility: NavigationSplitViewVisibility =
         (UserDefaults.standard.object(forKey: Preferences.showOutline) as? Bool ?? Preferences.showOutlineDefault) ? .all : .detailOnly
 
+    /// Outline width saving (see `ContentView.rememberOutlineWidth`): the pending save, and the width
+    /// saved before the sidebar was last held at its minimum.
+    var pendingOutlineWidthSave: DispatchWorkItem?
+    var outlineWidthBeforeMinimum: Double?
+
     private(set) var fileURL: URL?
     private var findMirrorTimer: Timer?
     private var mirroredFindString: String?

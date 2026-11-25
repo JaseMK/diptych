@@ -1048,6 +1048,8 @@
     const msg = (err && err.stack) ? String(err.stack) : String(err);
     content.innerHTML = '<div class="render-error"><strong>' + escapeHtml(prefix) + "</strong>\n" + escapeHtml(msg) + "</div>";
     invalidate();
+    // The old matches point at nodes that were just removed: recount against the error message.
+    try { if (finder.active) finder.refresh(); } catch (e) { console.error("Diptych: find refresh failed", e); }
   }
 
   // --- Mermaid (lazy) ----------------------------------------------------------------------------

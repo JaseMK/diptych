@@ -61,6 +61,14 @@ public enum TableNavigation {
     /// Return. Nil when the selection is not inside one line of a table (a selection spanning lines
     /// included), so the caller inserts a normal newline.
     public static func returnKey(in text: String, selection: NSRange) -> Action? {
+        // At the start of a row (before its first non-space character) Return opens a line above the
+        // row as usual, so a table at the top of a document can still be pushed down.
+        if selection.length == 0 {
+            let ns = text as NSString
+            let lineStart = ns.lineRange(for: NSRange(location: min(selection.location, ns.length), length: 0)).location
+            let before = ns.substring(with: NSRange(location: lineStart, length: min(selection.location, ns.length) - lineStart))
+            if before.allSatisfy({ $0 == " " || $0 == "\t" }) { return nil }
+        }
         guard let ctx = Context(text: text, selection: selection) else { return nil }
         let r = ctx.row, last = ctx.rows.count - 1
         if r >= 2, r == last, ctx.rows[r].cells.allSatisfy({ $0.contentStart == $0.contentEnd }) {

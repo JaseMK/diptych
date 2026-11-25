@@ -80,7 +80,34 @@ final class EditorTextView: NSTextView {
         case .moveCursor(let location):
             setSelectedRange(NSRange(location: location, length: 0))
         case .edit(let edit):
-            if sel.length > 0 { applyUndoable(edit) } else { apply(edit) }
+            if sel.length > 0 {
+                applyUndoable(edit)
+            } else {
+                apply(edit)
+                // A pair was inserted with the cursor between its characters: remember it for Backspace.
+                if (edit.replacement as NSString).length == 2, edit.range.length == 0,
+                   edit.selection.location == edit.range.location + 1 {
+                    autoPair = (opener: edit.range.location, closer: edit.range.location + 1)
+                }
+            }
+        }
+        return true
+    }
+
+    /// The pair most recently auto-inserted, kept up to date while the user types between its characters
+    /// and forgotten after any other edit. Backspace deletes both characters only for this pair, so an
+    /// empty `()` the user typed or opened another way is deleted one character at a time.
+    private var autoPair: (opener: Int, closer: Int)?
+
+    override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else { return false }
+        if let pair = autoPair {
+            if affectedCharRange.location > pair.opener, NSMaxRange(affectedCharRange) <= pair.closer {
+                let delta = ((replacementString ?? "") as NSString).length - affectedCharRange.length
+                autoPair = (pair.opener, pair.closer + delta)
+            } else {
+                autoPair = nil
+            }
         }
         return true
     }
@@ -89,6 +116,7 @@ final class EditorTextView: NSTextView {
     override func deleteBackward(_ sender: Any?) {
         let sel = selectedRange()
         if autoPairEnabled, isEditable, !hasMarkedText(), selectedRanges.count == 1, sel.length == 0, sel.location > 0,
+           let pair = autoPair, pair.opener + 1 == sel.location, pair.closer == sel.location,
            let (lineText, start, state) = currentLine(for: sel),
            let edit = AutoPair.backspace(line: lineText, cursor: sel.location - start, lineState: state) {
             applyUndoable(TextEdit(range: NSRange(location: edit.range.location + start, length: edit.range.length),

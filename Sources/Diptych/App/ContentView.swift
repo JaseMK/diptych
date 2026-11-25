@@ -63,6 +63,7 @@ struct ContentView: View {
         }
         .onChange(of: model.columnVisibility) { _, newValue in
             let show = newValue != .detailOnly
+            if !show { outlineDidCollapse() }
             if showOutline != show { showOutline = show }
         }
             .focusedSceneObject(model)
@@ -113,12 +114,40 @@ struct ContentView: View {
         }
     }
 
-    /// Saves the width the user drags the outline to, so new windows open with it. Widths seen while the
-    /// sidebar slides open or closed fall outside the allowed range (or happen while it is hidden) and are ignored.
+    /// Saves the width the user drags the outline to, so new windows open with it. The save waits until
+    /// the width has settled. Dragging the sidebar closed holds it at the minimum width before it
+    /// collapses, so when it collapses from there the width saved before that is put back.
     private func rememberOutlineWidth(_ width: CGFloat) {
+        model.pendingOutlineWidthSave?.cancel()
         guard outlineVisible, Preferences.outlineWidthRange.contains(Double(width)) else { return }
         let rounded = Double(width.rounded())
-        if rounded != outlineWidth { outlineWidth = rounded }
+        let model = self.model
+        let save = DispatchWorkItem {
+            guard model.columnVisibility != .detailOnly else { return }
+            let current = UserDefaults.standard.object(forKey: Preferences.outlineWidth) as? Double
+                ?? Preferences.outlineWidthDefault
+            guard rounded != current else { return }
+            if rounded == Preferences.outlineWidthRange.lowerBound {
+                // Only a collapse that follows soon after counts as part of the same drag.
+                model.outlineWidthBeforeMinimum = current
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { model.outlineWidthBeforeMinimum = nil }
+            } else {
+                model.outlineWidthBeforeMinimum = nil
+            }
+            UserDefaults.standard.set(rounded, forKey: Preferences.outlineWidth)
+        }
+        model.pendingOutlineWidthSave = save
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: save)
+    }
+
+    /// Called when the outline is hidden: a drag that ended by collapsing it does not count as a width.
+    private func outlineDidCollapse() {
+        model.pendingOutlineWidthSave?.cancel()
+        if let previous = model.outlineWidthBeforeMinimum,
+           outlineWidth == Preferences.outlineWidthRange.lowerBound {
+            outlineWidth = previous
+        }
+        model.outlineWidthBeforeMinimum = nil
     }
 
     private var modeBinding: Binding<ViewMode> {

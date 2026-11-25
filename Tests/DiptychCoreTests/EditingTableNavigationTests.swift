@@ -208,3 +208,22 @@ private func enter(_ marked: String) -> String? {
     let out = tab("| 名前 | B |\n|---|---|\n| ‸x | y |")
     #expect(out == "| 名前 | B   |\n| ---- | --- |\n| x    | ‹y›   |")
 }
+
+// MARK: - Fixes from review
+
+@Test func returnAtTheStartOfARowIsLeftToTheEditor() {
+    #expect(enter("‸| a | b |\n|---|---|\n| 1 | 2 |\n") == nil)
+    #expect(enter("| a | b |\n|---|---|\n  ‸| 1 | 2 |\n") == nil)
+}
+
+@Test func aListItemWithAPipeAfterATableIsNotARow() {
+    let table = "| a | b |\n|---|---|\n| 1 | 2 |\n"
+    #expect(enter(table + "- item | x‸") == nil)
+    #expect(tab(table + "- item | x‸") == nil)
+    #expect(enter(table + "1. item | x‸") == nil)
+    #expect(enter(table + "## heading | x‸") == nil)
+}
+
+@Test func aDelimiterRowWithoutOuterPipesStillCounts() {
+    #expect(enter("a | b\n--- | ---\n1 | 2‸") != nil)
+}

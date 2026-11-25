@@ -156,7 +156,10 @@ public enum TableFormatter {
             guard analysis.lineStates[l] == .normal else { return false }
             let u = lineUnits(l)
             guard let f = u.firstIndex(where: { $0 != 0x20 && $0 != 0x09 }), u[f] != 0x3E else { return false }
-            return !separators(in: u).isEmpty
+            guard !separators(in: u).isEmpty else { return false }
+            // A list item, heading or fence starts a new block, which ends a table even if it holds a pipe.
+            let row = parseRow(u)
+            return isDelimiterRow(row.units, row.cells) || !startsOtherBlock(Array(u[f...]))
         }
         guard cursorLine >= 0, cursorLine < index.lineCount, isCandidate(cursorLine) else { return nil }
         var runStart = cursorLine
@@ -179,6 +182,26 @@ public enum TableFormatter {
         let indent = lineUnits(headerLine).prefix(while: { $0 == 0x20 || $0 == 0x09 })
         guard indent.count <= 3, !indent.contains(0x09) else { return nil }
         return Located(headerLine: headerLine, lastLine: runEnd)
+    }
+
+    /// Whether a line (from its first non-space character) opens a list item, heading or code fence.
+    static func startsOtherBlock(_ u: [UInt16]) -> Bool {
+        guard let first = u.first else { return false }
+        func spaceOrEnd(_ i: Int) -> Bool { i >= u.count || u[i] == 0x20 || u[i] == 0x09 }
+        switch first {
+        case 0x2D, 0x2A, 0x2B:                    // - * +
+            return spaceOrEnd(1)
+        case 0x23:                                // #
+            let hashes = u.prefix(while: { $0 == 0x23 }).count
+            return hashes <= 6 && spaceOrEnd(hashes)
+        case 0x60, 0x7E:                          // ``` ~~~
+            return u.prefix(while: { $0 == first }).count >= 3
+        case 0x30...0x39:                         // 1. 1)
+            let digits = u.prefix(while: { (0x30...0x39).contains($0) }).count
+            return digits <= 9 && digits < u.count && (u[digits] == 0x2E || u[digits] == 0x29) && spaceOrEnd(digits + 1)
+        default:
+            return false
+        }
     }
 
     // MARK: - Parsing
