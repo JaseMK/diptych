@@ -18,6 +18,8 @@ New in 1.1:
 - **Preview extras**: Mermaid diagrams, KaTeX maths, GitHub-style callouts (`> [!NOTE]`), YAML front matter shown as a table.
 - **Reading settings** for the preview in Settings: font (System, Serif, Monospaced), text width and theme (Automatic, Light, Dark, Sepia).
 - Tab and Shift-Tab indent and outdent a whole list item.
+- In a table, Tab and Shift-Tab move between cells (re-tidying the table as they go; Tab in the last cell adds a row), and Return adds a row below. Return on an empty last row leaves the table.
+- Typing `(`, `[` or a backtick adds the closing character (not inside a word, a code span or a code block), and typing the closer moves over it. With text selected, `*`, `_`, a backtick, `~`, `=`, `(` or `[` wraps it. Turn this off in Settings ("Auto-pair brackets and wrap selections").
 
 Not included: a Quick Look extension and a `diptych` command-line tool.
 
@@ -62,6 +64,7 @@ click **Change All…**.
 | ⌘K | Link |
 | Return / ⇧Return | In a list: next item / new line inside the same item. Return on an empty item ends the list |
 | ⌥⌘1 – ⌥⌘6 / ⌥⌘0 | Heading 1–6 / Paragraph |
+| Tab / ⇧Tab in a table | Next / previous cell (Tab in the last cell adds a row) |
 | ⌃⌘T | Tidy the table around the cursor |
 | ⌥⇧⌘C | Copy as Rich Text |
 | ⌃⌘S | Show / Hide Outline |

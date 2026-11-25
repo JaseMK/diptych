@@ -52,11 +52,76 @@ final class EditorTextView: NSTextView {
     /// The document's file URL (nil when untitled). Pasted and dropped images are saved beside it.
     var documentURLProvider: (() -> URL?)?
 
+    // MARK: Auto-pairing and wrapping
+
+    /// Setting "Auto-pair brackets and wrap selections".
+    var autoPairEnabled = true
+
+    /// Typed `(`, `[` and `` ` `` get their closer, typing the closer moves over it, and typing `*`, `_`,
+    /// `` ` ``, `~`, `=`, `(` or `[` over a selection wraps it. Only real key presses are handled (not
+    /// paste, drops or our own insertions), never while an input method is composing.
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        if autoPairEnabled, replacementRange.location == NSNotFound, handleAutoPair(typed: string) { return }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    private func handleAutoPair(typed: Any) -> Bool {
+        guard isEditable, !hasMarkedText(), selectedRanges.count == 1,
+              let text = (typed as? String) ?? (typed as? NSAttributedString)?.string, text.count == 1,
+              let event = NSApp.currentEvent, event.type == .keyDown,
+              event.modifierFlags.intersection([.command, .control]).isEmpty,
+              event.characters == text else { return false }
+        let sel = selectedRange()
+        guard let (lineText, start, state) = currentLine(for: sel) else { return false }
+        guard let action = AutoPair.action(typing: text, line: lineText,
+                                           selection: NSRange(location: sel.location - start, length: sel.length),
+                                           lineState: state) else { return false }
+        switch action.shifted(by: start) {
+        case .moveCursor(let location):
+            setSelectedRange(NSRange(location: location, length: 0))
+        case .edit(let edit):
+            if sel.length > 0 { applyUndoable(edit) } else { apply(edit) }
+        }
+        return true
+    }
+
+    /// Backspace between an auto-inserted pair deletes both characters.
+    override func deleteBackward(_ sender: Any?) {
+        let sel = selectedRange()
+        if autoPairEnabled, isEditable, !hasMarkedText(), selectedRanges.count == 1, sel.length == 0, sel.location > 0,
+           let (lineText, start, state) = currentLine(for: sel),
+           let edit = AutoPair.backspace(line: lineText, cursor: sel.location - start, lineState: state) {
+            applyUndoable(TextEdit(range: NSRange(location: edit.range.location + start, length: edit.range.length),
+                                   replacement: edit.replacement,
+                                   selection: NSRange(location: edit.selection.location + start, length: 0)))
+            return
+        }
+        super.deleteBackward(sender)
+    }
+
+    /// The line holding `sel` (without its terminator), its start offset and block state; nil when the
+    /// selection leaves the line or the line is too long to be worth scanning on every keystroke.
+    private func currentLine(for sel: NSRange) -> (String, Int, MarkdownLineState)? {
+        let ns = string as NSString
+        guard sel.location <= ns.length else { return nil }
+        var start = 0, end = 0, contentsEnd = 0
+        ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: sel.location, length: 0))
+        guard NSMaxRange(sel) <= contentsEnd, contentsEnd - start <= 4000 else { return nil }
+        return (ns.substring(with: NSRange(location: start, length: contentsEnd - start)), start,
+                lineStateProvider?(sel.location) ?? .normal)
+    }
+
     // MARK: Return
 
     override func insertNewline(_ sender: Any?) {
         let sel = selectedRange()
-        guard sel.length == 0 else { super.insertNewline(sender); return }
+        guard sel.length == 0 else {
+            // A selection inside one table row acts like Return at the end of that row.
+            if (string as NSString).substring(with: (string as NSString).lineRange(for: sel)).contains("|"),
+               applyTableAction({ TableNavigation.returnKey(in: $0, selection: sel) }) { return }
+            super.insertNewline(sender)
+            return
+        }
         let ns = string as NSString
         var start = 0, end = 0, contentsEnd = 0
         ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: sel)
@@ -80,6 +145,9 @@ final class EditorTextView: NSTextView {
             insertText(SoftBreak.hardBreak(forLineBeforeCursor: (line as NSString).substring(to: min(cursor, (line as NSString).length))), replacementRange: sel)
             return
         }
+
+        // Return in a table row: a new row below (or leave the table from an empty last row).
+        if line.contains("|"), applyTableAction({ TableNavigation.returnKey(in: $0, selection: sel) }) { return }
 
         // Return on a continuation line of a list item (after Shift-Return): start the next item.
         if cursor == (line as NSString).length,
@@ -121,6 +189,7 @@ final class EditorTextView: NSTextView {
     override func insertTab(_ sender: Any?) {
         let sel = selectedRange()
         let ns = string as NSString
+        if tableTab(backward: false) { return }
         if sel.length > 0, ns.substring(with: sel).contains(where: \.isNewline) {
             indentSelectedLines(by: 1)
         } else if indentListItem(outdent: false) {
@@ -132,11 +201,37 @@ final class EditorTextView: NSTextView {
 
     override func insertBacktab(_ sender: Any?) {
         let sel = selectedRange()
+        if tableTab(backward: true) { return }
         if sel.length > 0, (string as NSString).substring(with: sel).contains(where: \.isNewline) {
             indentSelectedLines(by: -1)
         } else if !indentListItem(outdent: true) {
             indentSelectedLines(by: -1)
         }
+    }
+
+    /// Tab / Shift-Tab with the selection inside one line of a table: moves between cells. False when it is
+    /// not in a table (or the document is read-only), so the caller falls back to its normal behaviour.
+    private func tableTab(backward: Bool) -> Bool {
+        guard isEditable, !hasMarkedText() else { return false }
+        let sel = selectedRange()
+        let ns = string as NSString
+        let line = ns.lineRange(for: sel)
+        guard ns.substring(with: line).contains("|") else { return false }
+        return applyTableAction { TableNavigation.tab(in: $0, selection: sel, backward: backward) }
+    }
+
+    /// Runs table logic on the whole text and applies its result (one undo step). False when it declines.
+    private func applyTableAction(_ make: (String) -> TableNavigation.Action?) -> Bool {
+        guard isEditable, !hasMarkedText(), let action = make(string) else { return false }
+        switch action {
+        case .select(let range):
+            setSelectedRange(range)
+            scrollRangeToVisible(range)
+        case .edit(let edit):
+            applyUndoable(edit)
+            scrollRangeToVisible(selectedRange())
+        }
+        return true
     }
 
     /// Tab / Shift-Tab with the cursor (or a one-line selection) on a list item: indents or outdents the

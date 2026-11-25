@@ -24,34 +24,9 @@ public enum TableFormatter {
             let r = index.contentRange(ofLine: l)
             return Array(units[r.location..<NSMaxRange(r)])
         }
-        func isCandidate(_ l: Int) -> Bool {
-            guard analysis.lineStates[l] == .normal else { return false }
-            let u = lineUnits(l)
-            guard let f = u.firstIndex(where: { $0 != 0x20 && $0 != 0x09 }), u[f] != 0x3E else { return false }
-            return !separators(in: u).isEmpty
-        }
-        guard isCandidate(cursorLine) else { return nil }
-        var runStart = cursorLine
-        while runStart > 0, isCandidate(runStart - 1) { runStart -= 1 }
-        var runEnd = cursorLine
-        while runEnd + 1 < index.lineCount, isCandidate(runEnd + 1) { runEnd += 1 }
-
-        // The header is the line above the first delimiter row with a matching cell count.
-        var header: Int? = nil
-        var l = runStart + 1
-        while l <= runEnd {
-            let d = parseRow(lineUnits(l))
-            if isDelimiterRow(d.units, d.cells), parseRow(lineUnits(l - 1)).cells.count == d.cells.count {
-                header = l - 1
-                break
-            }
-            l += 1
-        }
-        guard let headerLine = header, cursorLine >= headerLine else { return nil }
-
+        guard let located = locate(in: analysis, line: cursorLine) else { return nil }
+        let headerLine = located.headerLine, runEnd = located.lastLine
         let leading = String(decoding: lineUnits(headerLine).prefix { $0 == 0x20 }, as: UTF16.self)
-        guard leading.utf16.count <= 3, !lineUnits(headerLine).prefix(while: { $0 == 0x20 || $0 == 0x09 }).contains(0x09)
-        else { return nil }
 
         let rows = (headerLine...runEnd).map { parseRow(lineUnits($0)) }
         let columns = max(rows.map(\.cells.count).max() ?? 0, 1)
@@ -159,6 +134,51 @@ public enum TableFormatter {
         }
         return TextEdit(range: NSRange(location: editStart, length: editEnd - editStart), replacement: replacement,
                         selection: NSRange(location: editStart + newOffset, length: 0))
+    }
+
+    // MARK: - Locating
+
+    /// The lines of a table: its header, delimiter row (`headerLine + 1`) and body rows, up to `lastLine`.
+    struct Located: Equatable {
+        var headerLine: Int
+        var lastLine: Int
+    }
+
+    /// The table containing `line`, or nil when that line is not in one (or is above the header).
+    static func locate(in analysis: MarkdownAnalysis, line cursorLine: Int) -> Located? {
+        let index = analysis.lineIndex
+        let units = analysis.units
+        func lineUnits(_ l: Int) -> [UInt16] {
+            let r = index.contentRange(ofLine: l)
+            return Array(units[r.location..<NSMaxRange(r)])
+        }
+        func isCandidate(_ l: Int) -> Bool {
+            guard analysis.lineStates[l] == .normal else { return false }
+            let u = lineUnits(l)
+            guard let f = u.firstIndex(where: { $0 != 0x20 && $0 != 0x09 }), u[f] != 0x3E else { return false }
+            return !separators(in: u).isEmpty
+        }
+        guard cursorLine >= 0, cursorLine < index.lineCount, isCandidate(cursorLine) else { return nil }
+        var runStart = cursorLine
+        while runStart > 0, isCandidate(runStart - 1) { runStart -= 1 }
+        var runEnd = cursorLine
+        while runEnd + 1 < index.lineCount, isCandidate(runEnd + 1) { runEnd += 1 }
+
+        // The header is the line above the first delimiter row with a matching cell count.
+        var header: Int? = nil
+        var l = runStart + 1
+        while l <= runEnd {
+            let d = parseRow(lineUnits(l))
+            if isDelimiterRow(d.units, d.cells), parseRow(lineUnits(l - 1)).cells.count == d.cells.count {
+                header = l - 1
+                break
+            }
+            l += 1
+        }
+        guard let headerLine = header, cursorLine >= headerLine else { return nil }
+        let indent = lineUnits(headerLine).prefix(while: { $0 == 0x20 || $0 == 0x09 })
+        guard indent.count <= 3, !indent.contains(0x09) else { return nil }
+        return Located(headerLine: headerLine, lastLine: runEnd)
     }
 
     // MARK: - Parsing

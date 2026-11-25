@@ -202,6 +202,10 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
         textView.isContinuousSpellCheckingEnabled = enabled
     }
 
+    func setAutoPair(_ enabled: Bool) {
+        textView.autoPairEnabled = enabled
+    }
+
     func focus() { textView.window?.makeFirstResponder(textView) }
 
     /// Wraps the selection in `**`, or unwraps it. Also reachable as ⌘B while the editor has focus.
