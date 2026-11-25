@@ -14,6 +14,12 @@ struct DiptychCommands: Commands {
     private var editingDisabled: Bool { model == nil || model?.viewMode == .preview }
 
     var body: some Commands {
+        // File ▸ Quick Open… (QuickOpen/QuickOpenController.swift)
+        CommandGroup(after: .newItem) {
+            Button("Quick Open…") { QuickOpenController.shared.show() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+        }
+
         // File ▸ Export / Print
         CommandGroup(after: .importExport) {
             Button("Export as HTML…") { model?.exportHTML() }
