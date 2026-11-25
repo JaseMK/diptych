@@ -64,6 +64,9 @@ final class DiptychSplitViewController: NSSplitViewController {
             previewItem.isCollapsed = mode == .editor
         }
         applySavedRatio()
+        // A window opened with the tab bar's + button is resized to its tab group's frame just after
+        // it appears; apply the ratio again once that has happened.
+        DispatchQueue.main.async { [weak self] in self?.applySavedRatio() }
     }
 
     private func applySavedRatio() {

@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
     @AppStorage(Preferences.autoPair) private var autoPair = Preferences.autoPairDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
+    @AppStorage(Preferences.openInTabs) private var openInTabs = Preferences.openInTabsDefault
 
     private var reading: Binding<ReadingSettings> {
         Binding(get: { Preferences.decodeReadingSettings(readingJSON) },
@@ -36,6 +37,10 @@ struct SettingsView: View {
             Toggle("Sync scrolling between editor and preview", isOn: $syncScrolling)
             Toggle("Check spelling while typing", isOn: $spellChecking)
             Toggle("Auto-pair brackets and wrap selections", isOn: $autoPair)
+            Toggle(isOn: $openInTabs) {
+                Text("Open documents in tabs")
+                Text("When off, follows System Settings ▸ Desktop & Dock ▸ Prefer tabs when opening documents.")
+            }
 
             Section("Preview") {
                 Picker("Font:", selection: reading.font) {
