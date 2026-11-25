@@ -31,6 +31,14 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     var readingSettings = ReadingSettings.default
     private var readyWaiters: [CheckedContinuation<Void, Never>] = []
     private var debounceTask: Task<Void, Never>?
+    /// A debounced render is waiting to run.
+    private var renderPending = false
+
+    /// Split view: the editor's selection shown in the page (nil: none). Sent with the next render while
+    /// one is pending, so the page never maps it onto text it does not have yet.
+    private(set) var mirroredSelection: SourceSelection?
+    /// Split view: told about the user's own selection in the page, only while the preview has focus.
+    var onSelectionReport: ((SourceSelection) -> Void)?
 
     /// Debounce between the last keystroke and the render.
     static let renderDelay: Duration = .milliseconds(120)
@@ -94,6 +102,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         currentMarkdown = markdown
         guard isReady else { return }   // delivered when `ready` arrives
         debounceTask?.cancel()
+        renderPending = true
         debounceTask = Task { [weak self] in
             try? await Task.sleep(for: Self.renderDelay)
             guard !Task.isCancelled, let self else { return }
@@ -112,6 +121,22 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
 
     /// Zoom the rendered text (1.0 = actual size).
     func setZoom(_ scale: CGFloat) { webView.pageZoom = scale }
+
+    /// Split view: show the editor's selection or caret in the page (nil clears it). Drawn over the page:
+    /// it never scrolls the preview, takes focus or changes the page's own selection reports.
+    func mirrorSelection(_ selection: SourceSelection?) {
+        guard selection != mirroredSelection else { return }
+        mirroredSelection = selection
+        guard isReady, !renderPending else { return }   // goes out with the render (see dispatchRender)
+        webView.callAsyncJavaScript("Diptych.mirrorSelection(sel)", arguments: ["sel": selection?.scriptArgument ?? NSNull()],
+                                    in: nil, in: .page) { _ in }
+    }
+
+    /// The preview (the web view or anything inside it) is the window's first responder.
+    var hasFocus: Bool {
+        guard let responder = webView.window?.firstResponder as? NSView else { return false }
+        return responder.isDescendant(of: webView)
+    }
 
     func scroll(to position: SourcePosition) {
         guard isReady else { return }
@@ -132,9 +157,14 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     // MARK: - Rendering
 
     private func dispatchRender(_ markdown: String) {
+        renderPending = false
         // callAsyncJavaScript passes the text as a native argument; building a JS string literal for a
         // 1 MB document cost ~35 ms of main-thread time per render.
-        webView.callAsyncJavaScript("Diptych.render(md)", arguments: ["md": markdown], in: nil, in: .page) { result in
+        // The mirrored selection rides along in the same call, so the page paints it on the new text in
+        // the same turn as the render (no flash of a caret mapped onto the old text).
+        let selection: Any = mirroredSelection?.scriptArgument ?? NSNull()
+        webView.callAsyncJavaScript("Diptych.render(md); Diptych.mirrorSelection(sel)",
+                                    arguments: ["md": markdown, "sel": selection], in: nil, in: .page) { result in
             #if DEBUG
             if case .failure(let error) = result { NSLog("Diptych preview render error: \(error.localizedDescription)") }
             #endif
@@ -181,6 +211,13 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         // Find results the page reports on its own after a re-render (not part of the frozen contract).
         if let dict = body as? [String: Any], dict["type"] as? String == "find-status" {
             if let status = FindStatus(dict) { finder.pageDidReport(status) }
+            return
+        }
+        // Selection mirroring (not part of the frozen contract either). Only a selection the user makes
+        // here counts: while another pane has focus, a change in the page is never the user's.
+        if let dict = body as? [String: Any], dict["type"] as? String == "selection" {
+            mirroredSelection = nil   // the page drops the editor's mirror whenever it reports its own selection
+            if hasFocus, let selection = SourceSelection(message: dict) { onSelectionReport?(selection) }
             return
         }
         guard let message = PreviewMessage(body: body) else { return }
@@ -235,6 +272,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         // The renderer crashed or was reclaimed: reload the page; `ready` re-renders the latest text.
         isReady = false
         hasRendered = false
+        renderPending = false
         webView.load(URLRequest(url: SchemeURL.indexURL))
     }
 

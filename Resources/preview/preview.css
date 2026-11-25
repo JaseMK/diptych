@@ -284,3 +284,25 @@ body {
 @media print {
   ::highlight(dt-find), ::highlight(dt-find-current) { background-color: transparent; color: inherit; }
 }
+
+/* Split view: the editor's selection and caret, mirrored here (Diptych.mirrorSelection in preview.js).
+   Softer than the page's own ::selection, like an inactive selection. The caret is a bar over the page,
+   outside #content; neither is ever exported, copied or printed. */
+::highlight(dt-mirror) { background-color: rgba(9, 105, 218, 0.16); }
+#dt-mirror-caret {
+  position: absolute;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-accent-fg, #0969da);
+  opacity: 0.75;
+  pointer-events: none;
+  z-index: 10;
+}
+#dt-mirror-caret[hidden] { display: none; }
+@media (prefers-color-scheme: dark) {
+  ::highlight(dt-mirror) { background-color: rgba(68, 147, 248, 0.26); }
+}
+@media print {
+  ::highlight(dt-mirror) { background-color: transparent; }
+  #dt-mirror-caret { display: none; }
+}

@@ -39,6 +39,8 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     private var styledRange: NSRange?
 
     private var hasLoadedText = false
+    /// True while `showMirroredSelection` changes the selection, so that change is not mirrored back.
+    private(set) var isApplyingMirroredSelection = false
     private var isProgrammaticScroll = false
     private var lastClipY: CGFloat = 0
     private var visibleStyleTask: Task<Void, Never>?
@@ -207,6 +209,22 @@ final class EditorController: NSObject, EditorScrolling, NSTextViewDelegate, NST
     }
 
     func focus() { textView.window?.makeFirstResponder(textView) }
+
+    /// Split view: shows a selection made in the preview. Selects `range` (clamped) without taking focus
+    /// or scrolling; an empty range is drawn as a caret until the editor is focused again. Selection
+    /// observers can tell this change apart through `isApplyingMirroredSelection`.
+    func showMirroredSelection(_ range: NSRange) {
+        let length = storage.length
+        let location = min(max(range.location, 0), length)
+        let clamped = NSRange(location: location, length: min(max(range.length, 0), length - location))
+        isApplyingMirroredSelection = true
+        defer { isApplyingMirroredSelection = false }
+        if textView.selectedRange() != clamped { textView.setSelectedRange(clamped) }
+        textView.showsMirroredCaret = clamped.length == 0
+    }
+
+    /// Stops drawing the mirrored caret (leaving Split view).
+    func hideMirroredCaret() { textView.showsMirroredCaret = false }
 
     /// Wraps the selection in `**`, or unwraps it. Also reachable as ⌘B while the editor has focus.
     func toggleBold() { textView.toggleBold(nil) }
