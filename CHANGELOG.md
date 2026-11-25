@@ -1,0 +1,50 @@
+# Changelog
+
+## 1.2.0 (2026-11-25)
+
+### New
+
+- **Find in the preview.** In Preview mode, ⌘F opens a find bar above the page, with ⌘G and ⇧⌘G for
+  the next and previous match, ⌘E to search for the selection, and a Match Case option. In Split view,
+  what you search for in the editor is also highlighted in the preview.
+- **Move around tables with Tab.** Tab and Shift-Tab move between cells and re-tidy the table as you go.
+  Tab in the last cell adds a row, Return adds a row below, and Return on an empty last row leaves the table.
+- **Auto-pairing.** Typing `(`, `[` or a backtick adds the closing character, and typing the closer moves
+  over it. Backspace between a pair deletes both. With text selected, typing `*`, `_`, a backtick, `~`, `=`,
+  `(` or `[` wraps the selection. Turn this off in Settings ("Auto-pair brackets and wrap selections").
+- The outline sidebar remembers its width for new windows.
+
+### Known limits
+
+- In Split view the preview's highlights don't follow the editor's Ignore Case or search options, and can
+  lag the find bar by up to 0.2 seconds.
+- The app is signed ad hoc and not notarised, so macOS asks you to approve it the first time you open it.
+
+## 1.1.4 (2026-11-19)
+
+- Warns when a file contains damaged UTF-8 instead of opening it silently with replacement characters.
+
+## 1.1.3 (2026-11-18)
+
+- Shift-Return makes a line break inside a list item instead of starting a new item.
+
+## 1.1.2 (2026-11-18)
+
+- Return on an empty list item leaves a blank line, and an empty nested item moves out a level.
+
+## 1.1.1 (2026-11-18)
+
+- The outline is a native collapsible sidebar, plus fixes from testing in the app.
+
+## 1.1.0 (2026-11-18)
+
+- Outline sidebar, status bar with word and character counts, and automatic reload when another app
+  changes the file.
+- Copy as Rich Text, and a Format menu for links, headings and tidying tables.
+- Mermaid diagrams, KaTeX maths, callouts and front matter in the preview.
+- Reading settings for the preview: font, text width and theme.
+
+## 1.0.0 (2026-11-18)
+
+- First release: one window per Markdown file, with an editor and a live preview side by side, scroll
+  sync, GitHub-flavoured rendering, export to HTML and PDF, and light and dark mode.

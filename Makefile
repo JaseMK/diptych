@@ -1,4 +1,4 @@
-.PHONY: build test app release run install icon clean
+.PHONY: build test app release dist run install icon clean
 
 build:
 	swift build
@@ -13,6 +13,9 @@ app:
 
 release:
 	scripts/build-app.sh release
+
+dist:
+	scripts/package.sh
 
 run: app
 	open -a "$(CURDIR)/build/Diptych.app" Fixtures/showcase.md

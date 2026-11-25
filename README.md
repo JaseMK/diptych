@@ -8,6 +8,13 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 
+New in 1.2 (see [CHANGELOG.md](CHANGELOG.md)):
+
+- **Find in the preview.** In Preview mode, ⌘F opens a find bar above the page (⌘G / ⇧⌘G for next and previous, Match Case). In Split view, what you search for in the editor is highlighted in the preview too.
+- **Tables:** in a table, Tab and Shift-Tab move between cells (re-tidying the table as they go; Tab in the last cell adds a row), and Return adds a row below. Return on an empty last row leaves the table.
+- **Auto-pairing:** typing `(`, `[` or a backtick adds the closing character (not inside a word, a code span or a code block), and typing the closer moves over it. With text selected, `*`, `_`, a backtick, `~`, `=`, `(` or `[` wraps it. Turn this off in Settings ("Auto-pair brackets and wrap selections").
+- The outline sidebar remembers its width for new windows.
+
 New in 1.1:
 
 - **Outline sidebar** of the document's headings. Collapse it with the sidebar button, ⌃⌘S or by dragging its edge closed, and drag the edge to resize it. Click a heading to jump both panes to it; the current section is highlighted as you scroll.
@@ -18,8 +25,6 @@ New in 1.1:
 - **Preview extras**: Mermaid diagrams, KaTeX maths, GitHub-style callouts (`> [!NOTE]`), YAML front matter shown as a table.
 - **Reading settings** for the preview in Settings: font (System, Serif, Monospaced), text width and theme (Automatic, Light, Dark, Sepia).
 - Tab and Shift-Tab indent and outdent a whole list item.
-- In a table, Tab and Shift-Tab move between cells (re-tidying the table as they go; Tab in the last cell adds a row), and Return adds a row below. Return on an empty last row leaves the table.
-- Typing `(`, `[` or a backtick adds the closing character (not inside a word, a code span or a code block), and typing the closer moves over it. With text selected, `*`, `_`, a backtick, `~`, `=`, `(` or `[` wraps it. Turn this off in Settings ("Auto-pair brackets and wrap selections").
 
 Not included: a Quick Look extension and a `diptych` command-line tool.
 
@@ -39,11 +44,22 @@ make release    # build/Diptych.app (release)
 make run        # build the app and open Fixtures/showcase.md
 make install    # release build into ~/Applications and register with LaunchServices
 make icon       # regenerate App/AppIcon.icns from scripts/make-icon.swift
+make dist       # release build zipped as build/Diptych.zip, for a GitHub release
 make clean
 ```
 
 `scripts/install.sh --system` installs to `/Applications` instead. The app is signed ad hoc, so other
 Macs will show a Gatekeeper warning on first open.
+
+## Making a release
+
+1. Add the release to `CHANGELOG.md` and update the version on the website (`docs/index.html`).
+2. Commit, then tag the commit: `git tag -a v1.2.0 -m "Diptych 1.2.0"`. The app's version comes from this tag.
+3. Run `make dist`. It refuses to run unless the commit is tagged and the working tree is clean, and it
+   writes `build/Diptych.zip` and `build/Diptych.zip.sha256`.
+4. Push the tag and create a GitHub release for it, with the changelog entry as its notes and
+   `Diptych.zip` attached. Keep the file name `Diptych.zip`: the website links to
+   `releases/latest/download/Diptych.zip`.
 
 ## Make Diptych the default for `.md` files
 
@@ -68,7 +84,7 @@ click **Change All…**.
 | ⌃⌘T | Tidy the table around the cursor |
 | ⌥⇧⌘C | Copy as Rich Text |
 | ⌃⌘S | Show / Hide Outline |
-| ⌘F | Find in the editor |
+| ⌘F | Find (in the editor, or in the page in Preview mode) |
 | ⌘, | Settings |
 
 Settings cover the default view mode for newly opened files, editor font size (11–24 pt),
