@@ -16,6 +16,7 @@ struct ContentView: View {
     @AppStorage(Preferences.spellChecking) private var spellChecking = Preferences.spellCheckingDefault
     @AppStorage(Preferences.showOutline) private var showOutline = Preferences.showOutlineDefault
     @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
+    @AppStorage(Preferences.outlineWidth) private var outlineWidth = Preferences.outlineWidthDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
 
     /// Mirrors `showOutline` (shared by all windows); the split view also changes it when the user drags
@@ -26,7 +27,12 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
             OutlineSidebar(info: model.info) { model.jumpToHeading($0) }
-                .navigationSplitViewColumnWidth(min: 140, ideal: OutlineSidebar.width, max: 420)
+                .background(GeometryReader { geo in
+                    Color.clear.onChange(of: geo.size.width) { _, width in rememberOutlineWidth(width) }
+                })
+                .navigationSplitViewColumnWidth(min: Preferences.outlineWidthRange.lowerBound,
+                                                ideal: Preferences.clampOutlineWidth(outlineWidth),
+                                                max: Preferences.outlineWidthRange.upperBound)
         } detail: {
             VStack(spacing: 0) {
                 SplitContainer(editorView: model.editor.view, previewView: model.preview.view,
@@ -102,6 +108,14 @@ struct ContentView: View {
                 alert.runModal()
             }
         }
+    }
+
+    /// Saves the width the user drags the outline to, so new windows open with it. Widths seen while the
+    /// sidebar slides open or closed fall outside the allowed range (or happen while it is hidden) and are ignored.
+    private func rememberOutlineWidth(_ width: CGFloat) {
+        guard outlineVisible, Preferences.outlineWidthRange.contains(Double(width)) else { return }
+        let rounded = Double(width.rounded())
+        if rounded != outlineWidth { outlineWidth = rounded }
     }
 
     private var modeBinding: Binding<ViewMode> {
