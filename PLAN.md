@@ -728,3 +728,58 @@ Recorded 2026-11-19. The user is using v1.1 day to day for about a week before c
   fetches any `http(s)` images it references, which tells their server the file was opened).
 - Remember the outline sidebar's width; Tab to move between table cells.
 - Signed and notarised build for sharing (needs a paid Apple Developer account).
+
+## 10. Roadmap to a respected Mac Markdown app
+
+Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typora and iA Writer. Several
+§9 items fit inside these areas, and those are marked. Nothing here is scheduled yet.
+
+### 10.1 Finder and system integration
+- **Quick Look extension:** Space on a `.md` file in Finder shows the rendered preview. Reuse
+  `Resources/preview/` (HTML, CSS, JS) so it looks the same as the app. (§9)
+- **`diptych` terminal command:** `diptych file.md` opens a file and `diptych .` opens a folder (see 10.2). (§9)
+- Recent documents in the Dock menu.
+- **Problem:** app extensions need an Xcode target. The build is currently SwiftPM with Command Line Tools
+  only, so this is the one area that changes the toolchain. Decide on that before starting.
+
+### 10.2 Moving between files
+- **Tabs:** turn on and polish the native macOS window tabs that `DocumentGroup` already provides. Show
+  the tab bar by default and switch with ⌘⇧[ / ⌘⇧]. (§9, requested)
+- **Open Folder:** an optional file-tree sidebar for the folder around the current file. It is not a vault
+  and is never required.
+- **Quick Open (⌘⇧O):** fuzzy-find `.md` files in the open folder.
+- Builds on the existing `LinkPolicy` `.openDocument` handling of relative `.md` links.
+
+### 10.3 Search everywhere
+- **Find in the preview:** Find (⌘F) works only in the editor today, so Preview-only mode has no search.
+  Highlight matches in the preview, and in Split view keep them in step with the editor's matches.
+- **Find and Replace:** a proper UI with regex and case options.
+- **Find in Folder (⇧⌘F):** once 10.2 exists.
+
+### 10.4 Writing comfort
+- **Auto-pairing:** `**`, `` ` ``, `[]`, `()`. Typing `*`, `_` or `` ` `` with text selected wraps the selection.
+- **Focus mode:** dim everything except the current paragraph.
+- **Typewriter mode:** keep the cursor line vertically centred.
+- **Smart paste:** rich text and HTML from a browser or Google Docs is converted to Markdown.
+- **Table editing:** Tab and ⇧Tab move between cells (§9), and new rows and columns are added automatically.
+- **Optional inline rendering in the editor:** hide the syntax markers and show headings at size, like Bear
+  or MarkEdit. This is the largest item, so do it last.
+
+### 10.5 Trust and polish
+- **Custom preview CSS:** a user stylesheet folder, plus built-in themes (GitHub, Academic, book-style
+  serif). HTML and PDF export use the chosen theme.
+- **Block remote images:** a setting, on by default for quarantined (downloaded) files. (§9)
+- **Accessibility pass:**
+  - VoiceOver labels on the outline, status bar and toolbar.
+  - The editor follows the system text size.
+  - Reduce Motion is respected (for example, smooth scroll sync).
+- Remember the outline sidebar's width. (§9)
+- **Signed, notarised build with Sparkle auto-update:** needed before anyone else can install the app without
+  a Gatekeeper warning. Requires a paid Apple Developer account. (§9)
+
+### 10.6 Suggested order
+1. Tabs and Quick Open (10.2): quick wins that answer the existing request.
+2. Find in the preview (10.3).
+3. Writing comfort (10.4), with inline rendering last.
+4. Quick Look and the `diptych` command (10.1), after the Xcode decision.
+5. Trust and polish (10.5), with notarisation when the app is ready for other people.
