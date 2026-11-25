@@ -67,6 +67,7 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
         icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
         icon.contentTintColor = .secondaryLabelColor
         icon.setAccessibilityElement(false)
+        icon.cell?.setAccessibilityElement(false)   // decorative
 
         searchField.isBordered = false
         searchField.drawsBackground = false
@@ -320,6 +321,7 @@ final class QuickOpenCellView: NSTableCellView {
         nameLabel.lineBreakMode = .byTruncatingTail
         folderLabel.lineBreakMode = .byTruncatingMiddle
         for label in [nameLabel, folderLabel] {
+            label.maximumNumberOfLines = 1
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             label.setAccessibilityElement(false)
         }
@@ -339,8 +341,11 @@ final class QuickOpenCellView: NSTableCellView {
             folderLabel.topAnchor.constraint(equalTo: centerYAnchor, constant: 2),
         ])
         setAccessibilityElement(true)
-        setAccessibilityRole(.cell)
     }
+
+    /// VoiceOver reads the cell's label ("notes.md, in docs, recent document"); the icon and the two
+    /// text fields inside it would only repeat it.
+    override func accessibilityChildren() -> [Any]? { [] }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -373,6 +378,7 @@ final class QuickOpenCellView: NSTableCellView {
         let nameFont = NSFont.systemFont(ofSize: 14, weight: .semibold)
         let name = NSMutableAttributedString(string: result.item.name, attributes: [
             .font: nameFont,
+            .paragraphStyle: Self.paragraphStyle(.byTruncatingTail),
             .foregroundColor: selected ? NSColor.alternateSelectedControlTextColor : NSColor.labelColor,
         ])
         highlight(name, result.match.nameRanges, selected: selected, font: .systemFont(ofSize: 14, weight: .heavy))
@@ -382,6 +388,7 @@ final class QuickOpenCellView: NSTableCellView {
         let folderText = result.item.folder.isEmpty ? rootName : result.item.folder
         let folder = NSMutableAttributedString(string: folderText, attributes: [
             .font: NSFont.systemFont(ofSize: 11.5),
+            .paragraphStyle: Self.paragraphStyle(.byTruncatingMiddle),
             .foregroundColor: selected ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.8)
                                        : NSColor.secondaryLabelColor,
         ])
@@ -389,6 +396,13 @@ final class QuickOpenCellView: NSTableCellView {
             highlight(folder, result.match.folderRanges, selected: selected, font: .systemFont(ofSize: 11.5, weight: .semibold))
         }
         folderLabel.attributedStringValue = folder
+    }
+
+    /// Attributed strings ignore the label's own line-break mode, so each one carries it.
+    private static func paragraphStyle(_ mode: NSLineBreakMode) -> NSParagraphStyle {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = mode
+        return style
     }
 
     /// Matched letters: accent-coloured and underlined; on the selection they stay white, underlined and heavier.
