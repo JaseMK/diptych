@@ -30,7 +30,8 @@ public struct FuzzyMatch: Equatable, Sendable {
 /// - the first match costs one point per character before it (capped), counted from the start of the
 ///   name when it is in the name and from the start of the path when it is in the folder.
 ///
-/// Whitespace in the query is ignored, so "quick open" finds `quick-open.md`.
+/// Matching ignores case and accents ("cafe" finds `Café.md`), and whitespace in the query is ignored,
+/// so "quick open" finds `quick-open.md`.
 public enum FuzzyMatcher {
     public static let matchScore = 16
     public static let nameBonus = 12
@@ -181,7 +182,14 @@ public enum FuzzyMatcher {
 
     // MARK: - Helpers
 
+    /// Case- and accent-insensitive folding of one character: "É" and "é" become "e", "İ" becomes "i".
+    /// A character that folds to more than one (such as "ß" → "ss") is only lowercased.
     static func fold(_ c: Character) -> Character {
+        if let ascii = c.asciiValue {
+            return (65...90).contains(ascii) ? Character(UnicodeScalar(ascii + 32)) : c
+        }
+        let folded = String(c).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+        if folded.count == 1 { return Character(folded) }
         let lower = c.lowercased()
         return lower.count == 1 ? Character(lower) : c
     }

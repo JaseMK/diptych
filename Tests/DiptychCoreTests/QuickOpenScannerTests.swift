@@ -35,7 +35,7 @@ private final class TempTree {
 private func scan(_ tree: TempTree, _ scanner: FolderScanner = FolderScanner()) -> ([String], FolderScanner.Summary) {
     var paths: [String] = []
     let summary = scanner.scan(tree.root) { batch in
-        paths += batch.map { $0.folder.isEmpty ? $0.url.lastPathComponent : $0.folder + "/" + $0.url.lastPathComponent }
+        paths += batch.map { $0.folder.isEmpty ? $0.name : $0.folder + "/" + $0.name }
     }
     return (paths, summary)
 }
@@ -134,6 +134,52 @@ struct QuickOpenScannerTests {
         let scanner = FolderScanner()
         #expect(scanner.maxDepth == 8)
         #expect(scanner.maxFiles == 5_000)
+        #expect(scanner.maxEntries == 30_000)
+        #expect(scanner.excludedFolders.contains(NSHomeDirectory() + "/Library"))
+        #expect(scanner.excludedFolders.contains("/Volumes"))
+    }
+
+    @Test func entryLimitCountsEveryEntryNotJustMarkdown() throws {
+        let tree = try TempTree()
+        for i in 0..<10 { try tree.file("other\(i).txt") }
+        try tree.file("z.md")
+        let (paths, summary) = scan(tree, FolderScanner(maxEntries: 5))
+        #expect(paths.isEmpty)
+        #expect(summary.hitEntryLimit)
+        #expect(summary.isIncomplete)
+        #expect(!summary.hitFileLimit)
+
+        let (all, allSummary) = scan(tree, FolderScanner(maxEntries: 11))   // exactly enough
+        #expect(all == ["z.md"])
+        #expect(!allSummary.hitEntryLimit)
+    }
+
+    @Test func entryLimitCountsFoldersToo() throws {
+        let tree = try TempTree()
+        for i in 0..<6 { try tree.folder("empty\(i)") }
+        try tree.file("sub/a.md")
+        let (paths, summary) = scan(tree, FolderScanner(maxEntries: 6))
+        #expect(paths.isEmpty)
+        #expect(summary.hitEntryLimit)
+    }
+
+    @Test func excludedFoldersAreSkippedButNotTheRoot() throws {
+        let tree = try TempTree()
+        try tree.file("keep/a.md")
+        try tree.file("Library/b.md")
+        try tree.file("top.md")
+        let excluded: Set<String> = [tree.root.appendingPathComponent("Library").standardizedFileURL.path]
+        #expect(scan(tree, FolderScanner(excludedFolders: excluded)).0 == ["top.md", "keep/a.md"])
+        // An excluded folder that is the root itself is still scanned.
+        let rootExcluded: Set<String> = [tree.root.standardizedFileURL.path]
+        #expect(scan(tree, FolderScanner(excludedFolders: rootExcluded)).0 == ["top.md", "keep/a.md", "Library/b.md"])
+    }
+
+    @Test func defaultExcludedFoldersUseTheHomeFolder() {
+        let folders = FolderScanner.defaultExcludedFolders(home: "/Users/someone")
+        #expect(folders.contains("/Users/someone/Library"))
+        #expect(folders.contains("/Volumes"))
+        #expect(!folders.contains("/Users/someone"))
     }
 
     @Test func fileLimit() throws {
@@ -181,12 +227,39 @@ struct QuickOpenScannerTests {
         #expect(paths == ["alias.md", "real.md"])
     }
 
+    @Test func symlinkedFilesOpenTheirTarget() throws {
+        let tree = try TempTree()
+        try tree.file("notes/real.md")
+        try tree.symlink("alias.md", to: "notes/real.md")
+        var files: [FolderScanner.File] = []
+        FolderScanner().scan(tree.root) { files += $0 }
+        let alias = try #require(files.first { $0.name == "alias.md" })
+        #expect(alias.isSymbolicLink)
+        #expect(alias.folder == "")
+        #expect(alias.url.path == tree.root.appendingPathComponent("notes/real.md").resolvingSymlinksInPath().path)
+        let real = try #require(files.first { $0.name == "real.md" })
+        #expect(!real.isSymbolicLink)
+    }
+
     @Test func reportsInBatches() throws {
         let tree = try TempTree()
         for i in 0..<5 { try tree.file("f\(i).md") }
         var sizes: [Int] = []
         FolderScanner(batchSize: 2).scan(tree.root) { sizes.append($0.count) }
         #expect(sizes == [2, 2, 1])
+    }
+
+    @Test func cancellationIsCheckedWithinAFolder() throws {
+        let tree = try TempTree()
+        for i in 0..<20 { try tree.file("f\(i).md") }
+        var checks = 0
+        var found = 0
+        let summary = FolderScanner(batchSize: 1).scan(tree.root, isCancelled: {
+            checks += 1
+            return checks > 6          // 1 check for the folder, then 1 per entry
+        }) { found += $0.count }
+        #expect(summary.cancelled)
+        #expect(found == 5)
     }
 
     @Test func cancellation() throws {
@@ -204,6 +277,36 @@ struct QuickOpenScannerTests {
         let summary = FolderScanner().scan(missing) { _ in called = true }
         #expect(summary.fileCount == 0)
         #expect(!called)
+        #expect(summary.rootError != nil)
+    }
+
+    @Test func unreadableRootReportsAnError() throws {
+        let tree = try TempTree()
+        try tree.file("a.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: tree.root.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tree.root.path) }
+        let summary = FolderScanner().scan(tree.root) { _ in }
+        #expect(summary.rootError != nil)
+        #expect(summary.fileCount == 0)
+    }
+
+    @Test func unreadableSubfolderIsSkippedQuietly() throws {
+        let tree = try TempTree()
+        try tree.file("a.md")
+        try tree.file("locked/b.md")
+        let locked = tree.root.appendingPathComponent("locked").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked) }
+        let (paths, summary) = scan(tree)
+        #expect(paths == ["a.md"])
+        #expect(summary.rootError == nil)
+    }
+
+    @Test func rootThatIsAFileReportsAnError() throws {
+        let tree = try TempTree()
+        try tree.file("a.md")
+        let summary = FolderScanner().scan(tree.root.appendingPathComponent("a.md")) { _ in }
+        #expect(summary.rootError != nil)
     }
 }
 
@@ -234,6 +337,46 @@ struct QuickOpenCatalogTests {
         try tree.file("a.md")
         let catalog = QuickOpenCatalog(root: tree.root, recents: [tree.root.appendingPathComponent("a.md")])
         #expect(catalog.candidates.first?.item.folder == "")
+    }
+
+    @Test func recentsSetAfterTheFilesStillComeFirstWithoutDuplicates() throws {
+        let tree = try TempTree()
+        try tree.file("a.md")
+        try tree.file("b.md")
+        var catalog = QuickOpenCatalog(root: tree.root)
+        FolderScanner().scan(tree.root) { catalog.add($0) }
+        #expect(catalog.candidates.map(\.item.displayPath) == ["a.md", "b.md"])
+        catalog.setRecents([tree.root.appendingPathComponent("b.md")])
+        #expect(catalog.candidates.map(\.item.displayPath) == ["b.md", "a.md"])
+        #expect(catalog.candidates.map(\.item.isRecent) == [true, false])
+    }
+
+    @Test func symlinkToARecentDocumentIsNotADuplicate() throws {
+        let tree = try TempTree()
+        try tree.file("real.md")
+        try tree.symlink("real-link.md", to: "real.md")
+        try tree.folder("sub")
+        try tree.symlink("sub/real.md", to: "../real.md")       // same name as its target
+        let recent = tree.root.appendingPathComponent("real.md")
+        var catalog = QuickOpenCatalog(root: tree.root, recents: [recent])
+        FolderScanner().scan(tree.root) { catalog.add($0) }
+        // real.md is listed once (as recent); the same-named link in sub/ is hidden behind it; the
+        // differently named link stays findable by its own name and opens the real file.
+        let items = catalog.candidates.map(\.item)
+        #expect(items.map(\.displayPath) == ["real.md", "real-link.md"])
+        #expect(items[1].url.resolvingSymlinksInPath().path == recent.resolvingSymlinksInPath().path)
+        #expect(items[1].url.lastPathComponent == "real.md")
+    }
+
+    @Test func recentReachedThroughASymlinkedRootIsRecognised() throws {
+        let tree = try TempTree()
+        try tree.file("real/a.md")
+        try tree.symlink("link", to: "real")
+        // The root is the symlinked folder path; the recent is the real path.
+        let root = tree.root.appendingPathComponent("link")
+        var catalog = QuickOpenCatalog(root: root, recents: [tree.root.appendingPathComponent("real/a.md")])
+        FolderScanner().scan(root) { catalog.add($0) }
+        #expect(catalog.candidates.map(\.item.displayPath) == ["a.md"])
     }
 
     @Test func noRootMeansRecentsOnly() {

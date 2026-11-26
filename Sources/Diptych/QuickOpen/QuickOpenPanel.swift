@@ -13,6 +13,9 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
     private static let statusHeight: CGFloat = 26
 
     var onQueryChange: ((String) -> Void)?
+    /// Return was pressed. The controller decides what to open: results may still be ranking.
+    var onReturn: (() -> Void)?
+    /// A row was double-clicked: open exactly the file the user clicked.
     var onOpen: ((URL) -> Void)?
     var onDismiss: (() -> Void)?
 
@@ -23,6 +26,9 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
     private let statusLabel = NSTextField(labelWithString: "")
     private var listHeight: NSLayoutConstraint!
     private var results: [QuickOpenResult] = []
+    /// The user picked a row with the arrow keys or a click since the query last changed. Only then does
+    /// the selection follow that file when new results arrive; otherwise the best match (row 0) is selected.
+    private(set) var userMovedSelection = false
     /// Shown as the folder of files directly in the search root.
     var rootName = ""
 
@@ -96,6 +102,7 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
+        tableView.action = #selector(clickedRow)
         tableView.doubleAction = #selector(openClickedRow)
         tableView.setAccessibilityLabel("Matching files")
 
@@ -201,10 +208,19 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
         emptyLabel.stringValue = text
     }
 
-    /// Replaces the results. The selected file stays selected when it is still listed; otherwise the
-    /// first row is selected.
-    func show(_ newResults: [QuickOpenResult], keepSelection: Bool) {
-        let selectedURL = keepSelection ? selectedResult?.item.url : nil
+    /// Empties the list (before the panel is shown again, so no rows from last time can be opened).
+    func reset() {
+        results = []
+        userMovedSelection = false
+        tableView.reloadData()
+        emptyLabel.isHidden = false
+        updateHeight()
+    }
+
+    /// Replaces the results. If the user moved the selection, that file stays selected while it is still
+    /// listed; otherwise the first (best) row is selected.
+    func show(_ newResults: [QuickOpenResult]) {
+        let selectedURL = userMovedSelection ? selectedResult?.item.url : nil
         results = newResults
         tableView.reloadData()
         emptyLabel.isHidden = !results.isEmpty
@@ -212,6 +228,8 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
         let row = selectedURL.flatMap { url in results.firstIndex { $0.item.url == url } } ?? 0
         select(row: results.isEmpty ? -1 : row, announce: false)
     }
+
+    var selectedURL: URL? { selectedResult?.item.url }
 
     private var selectedResult: QuickOpenResult? {
         let row = tableView.selectedRow
@@ -236,12 +254,13 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
 
     private func moveSelection(by delta: Int) {
         guard !results.isEmpty else { return }
+        userMovedSelection = true
         let current = tableView.selectedRow < 0 ? (delta > 0 ? -1 : results.count) : tableView.selectedRow
         select(row: min(max(current + delta, 0), results.count - 1), announce: true)
     }
 
-    private func openSelected() {
-        if let result = selectedResult { onOpen?(result.item.url) } else { NSSound.beep() }
+    @objc private func clickedRow() {
+        if results.indices.contains(tableView.clickedRow) { userMovedSelection = true }
     }
 
     @objc private func openClickedRow() {
@@ -253,6 +272,7 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
     // MARK: - NSTextFieldDelegate
 
     func controlTextDidChange(_ obj: Notification) {
+        userMovedSelection = false
         onQueryChange?(searchField.stringValue)
     }
 
@@ -262,7 +282,7 @@ final class QuickOpenPanel: NSPanel, NSWindowDelegate, NSTextFieldDelegate, NSTa
         case #selector(NSResponder.moveDown(_:)): moveSelection(by: 1)
         case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)): moveSelection(by: -Self.maxVisibleRows)
         case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)): moveSelection(by: Self.maxVisibleRows)
-        case #selector(NSResponder.insertNewline(_:)): openSelected()
+        case #selector(NSResponder.insertNewline(_:)): onReturn?()
         case #selector(NSResponder.cancelOperation(_:)): onDismiss?()
         default: return false
         }

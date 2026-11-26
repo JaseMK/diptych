@@ -34,53 +34,73 @@ public struct QuickOpenCandidate: Sendable {
 }
 
 /// Everything Quick Open can search: Recent Documents first, then the files found under the root.
-/// A file that is both recent and under the root appears once, as recent, with its folder relative to the root.
+///
+/// A file that is both recent and under the root appears once, as recent, with its folder relative to the
+/// root. Files are identified by their path with symlinks resolved; a symlink with a different name from
+/// its target stays listed under its own name (it opens the target). Recent documents can be set before or
+/// after the folder's files arrive (checking that they still exist happens in the background).
 public struct QuickOpenCatalog: Sendable {
     public let root: URL?
-    public private(set) var candidates: [QuickOpenCandidate] = []
-    private var seen: Set<String> = []
+    private var recents: [QuickOpenCandidate] = []
+    private var recentKeys: Set<String> = []
+    /// `key` is the file's identity when it should be hidden behind a recent document with that identity.
+    private var files: [(key: String?, candidate: QuickOpenCandidate)] = []
     private let resolvedRootPath: String?
 
-    public init(root: URL?, recents: [URL]) {
+    public init(root: URL?, recents: [URL] = []) {
         self.root = root
-        let resolvedRoot = root.map { Self.key(for: $0) }
-        self.resolvedRootPath = resolvedRoot
-        for url in recents {
+        self.resolvedRootPath = root.map { Self.key(for: $0) }
+        setRecents(recents)
+    }
+
+    /// Recent documents first, then the folder's files that aren't also recent.
+    public var candidates: [QuickOpenCandidate] {
+        recents + files.lazy.filter { $0.key.map { !recentKeys.contains($0) } ?? true }.map(\.candidate)
+    }
+
+    /// Replaces the recent documents (in order, most recent first; duplicates are dropped).
+    public mutating func setRecents(_ urls: [URL]) {
+        recents = []
+        recentKeys = []
+        for url in urls {
             let key = Self.key(for: url)
-            guard !seen.contains(key) else { continue }
-            seen.insert(key)
+            guard !recentKeys.contains(key) else { continue }
+            recentKeys.insert(key)
             let folderKey = (key as NSString).deletingLastPathComponent
             let folder: String
-            if let resolvedRoot, folderKey == resolvedRoot {
+            if let root = resolvedRootPath, folderKey == root {
                 folder = ""
-            } else if let resolvedRoot, folderKey.hasPrefix(resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/") {
-                folder = String(folderKey.dropFirst(resolvedRoot.count).drop(while: { $0 == "/" }))
+            } else if let root = resolvedRootPath, folderKey.hasPrefix(root.hasSuffix("/") ? root : root + "/") {
+                folder = String(folderKey.dropFirst(root.count).drop(while: { $0 == "/" }))
             } else {
                 folder = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             }
-            candidates.append(QuickOpenCandidate(QuickOpenItem(url: url, name: url.lastPathComponent,
-                                                               folder: folder, isRecent: true)))
+            recents.append(QuickOpenCandidate(QuickOpenItem(url: url, name: url.lastPathComponent,
+                                                            folder: folder, isRecent: true)))
         }
     }
 
-    /// Adds files from `FolderScanner`, skipping any already listed as recent.
+    /// Adds files from `FolderScanner`.
     public mutating func add(_ files: [FolderScanner.File]) {
-        candidates.reserveCapacity(candidates.count + files.count)
+        self.files.reserveCapacity(self.files.count + files.count)
         for file in files {
-            if let resolvedRootPath {
-                var key = resolvedRootPath
-                if !file.folder.isEmpty { key += (key.hasSuffix("/") ? "" : "/") + file.folder }
-                key += (key.hasSuffix("/") ? "" : "/") + file.url.lastPathComponent
-                if seen.contains(key) { continue }
-                seen.insert(key)
+            let key: String
+            if file.isSymbolicLink || resolvedRootPath == nil {
+                key = Self.key(for: file.url)
+            } else {
+                // Files reached without symlinks live at root/folder/name; no file system call needed.
+                var path = resolvedRootPath!
+                if !file.folder.isEmpty { path += (path.hasSuffix("/") ? "" : "/") + file.folder }
+                key = path + (path.hasSuffix("/") ? "" : "/") + file.name
             }
-            candidates.append(QuickOpenCandidate(QuickOpenItem(url: file.url, name: file.url.lastPathComponent,
-                                                               folder: file.folder, isRecent: false)))
+            let hideKey = (key as NSString).lastPathComponent == file.name ? key : nil
+            self.files.append((hideKey, QuickOpenCandidate(QuickOpenItem(url: file.url, name: file.name,
+                                                                      folder: file.folder, isRecent: false))))
         }
     }
 
     /// The identity of a file for de-duplication: standardised, with symlinks resolved.
-    static func key(for url: URL) -> String {
+    public static func key(for url: URL) -> String {
         url.standardizedFileURL.resolvingSymlinksInPath().path
     }
 }

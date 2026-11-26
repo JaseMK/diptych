@@ -149,6 +149,26 @@ struct QuickOpenMatcherTests {
         #expect(match.nameRanges == [NSRange(location: 0, length: 1)])
     }
 
+    @Test func accentsAreIgnored() {
+        #expect(highlighted("cafe", name: "café.md") == "[café].md")
+        #expect(highlighted("CAFE", name: "Café.md") == "[Café].md")
+        #expect(highlighted("café", name: "cafe.md") == "[cafe].md")
+        #expect(highlighted("resume", name: "Résumé notes.md") == "[Résumé] notes.md")
+        // Decomposed "é" (e + combining accent) is one character of two UTF-16 units.
+        #expect(FuzzyMatcher.match("e", name: "e\u{301}.md", folder: "")?.nameRanges == [NSRange(location: 0, length: 2)])
+        #expect(highlighted("uber", name: "Über.md", folder: "Zürich") == "Zürich/[Über].md")
+    }
+
+    @Test func dottedCapitalIFoldsToI() {
+        #expect(highlighted("istanbul", name: "İstanbul.md") == "[İstanbul].md")
+        #expect(highlighted("İST", name: "istanbul.md") == "[ist]anbul.md")
+    }
+
+    @Test func foldingKeepsCharactersThatExpand() {
+        // "ß" folds to "ss" (two letters), so it is only lowercased and matches itself.
+        #expect(highlighted("ß", name: "Straße.md") == "Stra[ß]e.md")
+    }
+
     @Test func highlightRangesAreUTF16() {
         // "😀" is two UTF-16 units; "é" (precomposed) is one.
         let match = FuzzyMatcher.match("n", name: "😀notes.md", folder: "")!
