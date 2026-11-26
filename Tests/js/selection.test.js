@@ -186,15 +186,68 @@ test("empty texts map to the block's start", () => {
   assert.equal(core.sourceToRendered(core.alignTexts("abc", ""), 0, false), 0);
 });
 
-test("long code blocks align line by line", () => {
-  const code = Array.from({ length: 2000 }, (_, i) => `let value${i} = ${i} * 2;`).join("\n");
+test("code spans and escapes are literal, not markup", () => {
+  // Masking HTML tags, link targets and entities must not reach inside code spans or escaped characters,
+  // which markdown-it renders as they are.
+  const cases = [
+    ["Array<Int> is generic", "`Array<Int>` is generic", ["Int", "Array<Int>", "generic"]],
+    ["a <div> tag", "a `<div>` tag", ["div", "<div>", "tag"]],
+    ["fn Vec<T> here", "fn ``Vec<T>`` here", ["T", "Vec<T>", "here"]],
+    ["x [a](b) y", "x `[a](b)` y", ["a", "b", "[a](b)", "y"]],
+    ["see &amp; there", "see `&amp;` there", ["&amp;", "there"]],
+    ["a <br> b", "a \\<br> b", ["br", "b"]],
+    ["tag <b> stays", "tag \\<b\\> stays", ["b", "stays"]],
+  ];
+  for (const [rendered, source, words] of cases) {
+    for (const w of words) {
+      assert.equal(mapped(rendered, source, w), w, `${w} in ${source}`);
+      // Selecting the word in the editor highlights it in the preview (not a caret).
+      assert.equal(mappedBack(rendered, source, w), w, `${w} back in ${source}`);
+    }
+  }
+  // Real tags and links outside code spans are still masked.
+  const src = "x `Array` y [here](./here.md) here", ren = "x Array y here here";
+  assert.equal(core.renderedToSource(core.alignTexts(ren, src), ren.lastIndexOf("here"), false), src.lastIndexOf("here"));
+});
+
+test("literal mask covers code span contents and escaped punctuation only", () => {
+  const lit = (src) => Array.from(core.literalMask(src)).map((x, i) => (x ? src[i] : "")).join("");
+  assert.equal(lit("a `<b>` c"), "<b>");
+  assert.equal(lit("``a ` b`` and `c`"), "a ` bc");
+  assert.equal(lit("unclosed `tick <b>"), "");
+  assert.equal(lit("\\<x\\> \\a"), "<>"); // \a is not punctuation: no escape
+  assert.equal(lit("\\`not code`"), "`"); // an escaped backtick opens nothing
+});
+
+test("code blocks align line by line, without indentation", () => {
+  const fenced = "```js\nconst a = 1;\n  if (x) <b>\n```";
+  const code = "const a = 1;\n  if (x) <b>\n";
+  const map = core.alignTexts(code, fenced, { code: true });
+  const at = (w) => core.renderedToSource(map, code.indexOf(w), false);
+  assert.equal(at("<b>"), fenced.indexOf("<b>")); // literal: not masked as a tag
+  assert.equal(at("if"), fenced.indexOf("if"));
+  // Indented code: four spaces of indentation are not in the rendered text.
+  const indented = "    let x = 1;\n    x += 2;";
+  const imap = core.alignTexts("let x = 1;\nx += 2;\n", indented, { code: true });
+  assert.equal(core.renderedToSource(imap, 11, false), indented.indexOf("x +="));
+  assert.equal(core.sourceToRendered(imap, indented.indexOf("2;"), false), "let x = 1;\nx += ".length);
+  // A fenced block inside a list item, with its indentation removed and a tilde fence.
+  const inList = "  ~~~\n  echo hi\n  ~~~";
+  const lmap = core.alignTexts("echo hi\n", inList, { code: true });
+  assert.equal(core.renderedToSource(lmap, 5, false), inList.indexOf("hi"));
+});
+
+test("huge code blocks align fast enough for every keystroke", () => {
+  const code = Array.from({ length: 30000 }, (_, i) => `let value${i} = ${i} * 2; // <tag> [x](y)`).join("\n");
   const source = "```js\n" + code + "\n```";
+  assert.ok(source.length > 800 * 1024);
   const t0 = Date.now();
   const map = core.alignTexts(code + "\n", source, { code: true });
-  assert.ok(Date.now() - t0 < 1000, "alignment is fast enough to run on every caret move");
-  const word = "value1234";
-  const r = code.indexOf(word);
-  assert.equal(core.renderedToSource(map, r, false), source.indexOf(word));
+  const ms = Date.now() - t0;
+  assert.ok(ms < 100, `took ${ms} ms`);
+  const word = "value23456";
+  assert.equal(core.renderedToSource(map, code.indexOf(word), false), source.indexOf(word));
+  assert.equal(core.sourceToRendered(map, source.indexOf(word), false), code.indexOf(word));
 });
 
 // --- Against the real renderer ---------------------------------------------------------------------
@@ -214,6 +267,7 @@ test("every word of rendered blocks maps back to the same word in the source", (
     "Escapes: \\*not emphasis\\* and 5 &lt; 6 &amp; 7.",
     "| Name | Value |\n|------|------:|\n| alpha | 1 |\n| beta | 22 |",
     "```python\ndef greet(name):\n    return f\"hi {name}\"\n```",
+    "Use `Array<Int>`, `<div>`, ``Vec<T>`` and `[a](b)`, or \\<br> and \\*stars\\* here.",
   ];
   for (const md of docs) {
     const lines = core.sourceLines(md);

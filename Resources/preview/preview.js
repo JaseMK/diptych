@@ -948,11 +948,67 @@
     /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g,
   ];
 
+  const isAlignSpace = (c) => /\s/.test(c);
+  const ASCII_PUNCT = /[!-\/:-@\[-`{-~]/;
+
+  /**
+   * Source characters markdown-it renders literally even though they look like markup: the contents of
+   * code spans (a backtick run closed by a run of the same length) and backslash-escaped punctuation.
+   * Returns a Uint8Array with 1 at each such character.
+   */
+  function literalMask(S) {
+    const lit = new Uint8Array(S.length);
+    let i = 0;
+    while (i < S.length) {
+      const c = S[i];
+      if (c === "\\" && i + 1 < S.length && ASCII_PUNCT.test(S[i + 1])) { lit[i + 1] = 1; i += 2; continue; }
+      if (c !== "`") { i++; continue; }
+      let n = 1;
+      while (S[i + n] === "`") n++;
+      // The closing run: the next run of exactly n backticks (no escapes inside code spans).
+      let close = -1;
+      for (let j = i + n; j < S.length;) {
+        if (S[j] !== "`") { j++; continue; }
+        let m = 1;
+        while (S[j + m] === "`") m++;
+        if (m === n) { close = j; break; }
+        j += m;
+      }
+      if (close < 0) { i += n; continue; } // an unmatched run is literal backticks
+      lit.fill(1, i + n, close);
+      i = close + n;
+    }
+    return lit;
+  }
+
+  /**
+   * Masks (Uint8Array) over source that never shows as itself: 1 for link destinations and titles,
+   * reference labels, HTML tags and comments; 2 for character references (kept when trimming the source
+   * of unmatched text, so an entity's rendered character maps to the whole entity). Code spans and
+   * escaped characters are literal: the patterns run over a copy in which they are blanked out.
+   */
+  function markupMask(S) {
+    const lit = literalMask(S);
+    let scan = S;
+    if (lit.some((x) => x)) {
+      let out = "";
+      for (let i = 0; i < S.length; i++) out += lit[i] ? "\u0001" : S[i];
+      scan = out;
+    }
+    const masked = new Uint8Array(S.length);
+    for (const re of INVISIBLE_MARKUP.concat([ENTITY])) {
+      const kind = re === ENTITY ? 2 : 1;
+      re.lastIndex = 0;
+      for (let m = re.exec(scan); m; m = re.exec(scan)) masked.fill(kind, m.index, m.index + m[0].length);
+    }
+    return masked;
+  }
+
   /**
    * Align rendered text with the source text it came from. Rendered text is (nearly) a subsequence of
    * its source: markup characters drop out, and so do link targets, HTML tags and entities (masked up
-   * front unless opts.code, for code blocks, whose text is literal). Whitespace is ignored on both sides
-   * (soft breaks, indentation and "> " prefixes differ).
+   * front; code spans and escapes stay literal). Whitespace is ignored on both sides (soft breaks,
+   * indentation and "> " prefixes differ). Code blocks (opts.code) are literal and go line by line.
    *
    * Two passes: runs of at least ALIGN_ANCHOR characters are matched greedily, in order, as anchors
    * (so stray letters of generated text cannot pull the alignment off course); then the rendered text
@@ -961,23 +1017,17 @@
    * Returns {src, a, b}, one entry per rendered character: src[i] is the source index of a matched
    * character (-1 otherwise; matched indices strictly increase), and [a[i], b[i]) the source it stands
    * for: itself when matched; for unmatched text (entities, generated labels) the source between its
-   * matched neighbours, trimmed of whitespace and masked markup (maybe empty). Whitespace has -1, -1.
+   * matched neighbours, trimmed of whitespace and masked markup (maybe empty). Unmatched whitespace has
+   * -1, -1.
    */
   function alignTexts(rendered, source, opts) {
     const R = String(rendered), S = String(source);
-    const masked = new Uint8Array(S.length);
-    if (!(opts && opts.code)) {
-      for (const re of INVISIBLE_MARKUP.concat([ENTITY])) {
-        const kind = re === ENTITY ? 2 : 1;
-        re.lastIndex = 0;
-        for (let m = re.exec(S); m; m = re.exec(S)) masked.fill(kind, m.index, m.index + m[0].length);
-      }
-    }
-    const isSpace = (c) => /\s/.test(c);
+    if (opts && opts.code) return alignCode(R, S);
+    const masked = markupMask(S);
     const rIdx = [], sIdx = [];
     let rStr = "", sStr = "";
-    for (let i = 0; i < R.length; i++) if (!isSpace(R[i])) { rIdx.push(i); rStr += R[i]; }
-    for (let i = 0; i < S.length; i++) if (!masked[i] && !isSpace(S[i])) { sIdx.push(i); sStr += S[i]; }
+    for (let i = 0; i < R.length; i++) if (!isAlignSpace(R[i])) { rIdx.push(i); rStr += R[i]; }
+    for (let i = 0; i < S.length; i++) if (!masked[i] && !isAlignSpace(S[i])) { sIdx.push(i); sStr += S[i]; }
 
     const src = new Array(R.length).fill(-1);
     const take = (i, at, len) => { for (let t = 0; t < len; t++) src[rIdx[i + t]] = sIdx[at + t]; };
@@ -1011,19 +1061,53 @@
       ri = i + len;
       sj = at + len;
     }
+    return withIntervals(R, S, src, masked);
+  }
 
-    // Source intervals; unmatched characters take the trimmed gap between their matched neighbours.
+  /**
+   * Code blocks render their content verbatim, line for line: rendered line k is source line k, after
+   * an opening fence line, less any indentation markdown-it removed. Linear, so even a huge block stays
+   * cheap on every caret move.
+   */
+  function alignCode(R, S) {
+    const lines = [];
+    for (let p = 0; ;) {
+      const e = S.indexOf("\n", p);
+      if (e < 0) { lines.push([p, S.length]); break; }
+      lines.push([p, e]);
+      p = e + 1;
+    }
+    const first = /^[ \t]*(?:`{3,}|~{3,})/.test(S.slice(lines[0][0], lines[0][1])) ? 1 : 0;
+    const src = new Array(R.length).fill(-1);
+    for (let r = 0, k = 0; r <= R.length; k++) {
+      let e = R.indexOf("\n", r);
+      if (e < 0) e = R.length;
+      const L = first + k;
+      if (L < lines.length) {
+        const [ls, le] = lines[L];
+        const sl = S.slice(ls, le), rl = R.slice(r, e);
+        const shift = sl.endsWith(rl) ? sl.length - rl.length : Math.max(0, sl.indexOf(rl));
+        for (let t = 0; t < e - r && ls + shift + t < le; t++) src[r + t] = ls + shift + t;
+      }
+      if (e >= R.length) break;
+      r = e + 1;
+    }
+    return withIntervals(R, S, src, null);
+  }
+
+  /** Source intervals; unmatched characters take the trimmed gap between their matched neighbours. */
+  function withIntervals(R, S, src, masked) {
     const a = new Array(R.length).fill(-1), b = new Array(R.length).fill(-1);
     let prevEnd = 0; // just after the previous matched character
     for (let k = 0; k < R.length; k++) {
       if (src[k] >= 0) { a[k] = src[k]; b[k] = src[k] + 1; prevEnd = b[k]; continue; }
-      if (isSpace(R[k])) continue;
+      if (isAlignSpace(R[k])) continue;
       let n = k + 1;
       while (n < R.length && src[n] < 0) n++;
       let lo = prevEnd, hi = n < R.length ? src[n] : S.length;
-      while (lo < hi && (isSpace(S[lo]) || masked[lo] === 1)) lo++;
-      while (hi > lo && (isSpace(S[hi - 1]) || masked[hi - 1] === 1)) hi--;
-      for (let t = k; t < n; t++) if (!isSpace(R[t])) { a[t] = lo; b[t] = hi; }
+      while (lo < hi && (isAlignSpace(S[lo]) || (masked && masked[lo] === 1))) lo++;
+      while (hi > lo && (isAlignSpace(S[hi - 1]) || (masked && masked[hi - 1] === 1))) hi--;
+      for (let t = k; t < n; t++) if (!isAlignSpace(R[t])) { a[t] = lo; b[t] = hi; }
       k = n - 1;
     }
     return { src, a, b };
@@ -1080,7 +1164,7 @@
     return lo;
   }
 
-  const core = { sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
+  const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
     monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
@@ -1585,9 +1669,23 @@
     const source = blockSourceText(si.md, si.lines, ownLineRanges(start, end, nested));
     // Code blocks are literal: nothing in them is markup to mask.
     const code = String(el.tagName).toUpperCase() === "PRE";
-    const info = { el, start, end, nodes, starts, text, source, map: alignTexts(text, source.text, { code }) };
+    const info = { el, start, end, nodes, starts, text, source, map: cachedAlignment(text, source.text, code) };
     blockInfoCache.set(el, info);
     return info;
+  }
+
+  // Alignments by text, so they survive renders (every render makes new elements, and the layout repaint
+  // after it maps the same blocks again). A block being typed in misses, but code blocks align linearly.
+  const ALIGN_CACHE_MAX = 32;
+  const alignCache = new Map();
+  function cachedAlignment(text, source, code) {
+    const key = (code ? "c" : "t") + text.length + "\u0000" + text + "\u0000" + source;
+    let map = alignCache.get(key);
+    if (map) { alignCache.delete(key); alignCache.set(key, map); return map; } // most recently used last
+    map = alignTexts(text, source, { code });
+    if (alignCache.size >= ALIGN_CACHE_MAX) alignCache.delete(alignCache.keys().next().value);
+    alignCache.set(key, map);
+    return map;
   }
 
   /** Rendered offset (into blockInfo's text) of a DOM point inside the block. */
@@ -1712,8 +1810,9 @@
     if (!mirrorRequest) return;
     // The page's own selection would compete with the mirror; drop it (the editor is the active pane).
     const sel = window.getSelection && window.getSelection();
-    // Its selectionchange is not reported: an empty selection never is.
-    if (sel && sel.rangeCount) sel.removeAllRanges();
+    // Its selectionchange is not reported: an empty selection never is. A selection whose report is
+    // still pending is the user's, just made: leave it (its report drops this mirror).
+    if (sel && sel.rangeCount && !selectionTicking) sel.removeAllRanges();
     const { start, end } = mirrorRequest;
     const caret = start.line === end.line && start.column === end.column;
     const a = domPointOf(start, false);
@@ -1747,15 +1846,57 @@
     });
   });
 
+  /**
+   * A selection boundary moved into the document's text: unchanged inside #content, else the first text
+   * at or after it (a start) or the last text at or before it (an end), so ⌘A (which starts at <body>)
+   * and drags from the margin count. Null when there is no such text.
+   */
+  function clampToContent(node, offset, isEnd) {
+    if (!node) return null;
+    if (node !== content && content.contains(node)) return { node, offset };
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const first = () => { walker.currentNode = content; return walker.nextNode(); };
+    const last = () => { walker.currentNode = content; let n = null; while (walker.lastChild()) n = walker.currentNode; return n; };
+    let t;
+    if (node === content) {
+      if (isEnd) {
+        const after = content.childNodes[offset];
+        if (after) { walker.currentNode = after; t = walker.previousNode(); } else t = last();
+      } else {
+        const at = content.childNodes[offset];
+        if (!at) return null;
+        walker.currentNode = at;
+        t = at.nodeType === 3 ? at : walker.nextNode();
+      }
+    } else {
+      const whole = document.createRange();
+      whole.selectNodeContents(content);
+      let side;
+      try { side = whole.comparePoint(node, offset); } catch (e) { return null; }
+      if (side < 0) t = isEnd ? null : first();
+      else t = isEnd ? last() : null;
+    }
+    return t ? { node: t, offset: isEnd ? t.data.length : 0 } : null;
+  }
+
   /** The user selected (or clicked) in the page: report it, and stop showing the editor's selection. */
   function reportSelection() {
     const sel = window.getSelection && window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
-    if (!content.contains(range.startContainer) || range.startContainer === content) return; // e.g. reset by a render
-    const start = sourcePointOf(range.startContainer, range.startOffset, false);
+    // A selection of the page's own makes the page the active pane: the editor's mirror goes, even if
+    // the selection cannot be mapped (so a later repaint never wipes it).
+    if (!range.collapsed && mirrorRequest) { mirrorRequest = null; clearMirrorMarks(); }
+    // A caret outside the text (a click in the margin, WebKit's caret when the page takes focus) says
+    // nothing about the source; only a real selection that starts or ends outside it is clamped.
+    const inText = (n) => !!n && n !== content && content.contains(n);
+    if (range.collapsed && !inText(range.startContainer)) return;
+    const a = clampToContent(range.startContainer, range.startOffset, false);
+    const b = range.collapsed ? a : clampToContent(range.endContainer, range.endOffset, true);
+    if (!a || !b) return;
+    const start = sourcePointOf(a.node, a.offset, false);
     if (!start) return;
-    let end = range.collapsed ? start : sourcePointOf(range.endContainer, range.endOffset, true);
+    let end = range.collapsed ? start : sourcePointOf(b.node, b.offset, true);
     if (!end || end.line < start.line || (end.line === start.line && end.column < start.column)) end = start;
     if (mirrorRequest) { mirrorRequest = null; clearMirrorMarks(); }
     const key = start.line + ":" + start.column + "-" + end.line + ":" + end.column;
@@ -1780,7 +1921,13 @@
           }
           rewriteDom(node);
           processMermaid(node); // cached diagrams are filled in now; the rest finish asynchronously
+          // A selection inside the old content collapses onto #content when it is replaced; that is not the
+          // user's doing, so drop it instead of letting its selectionchange be reported as a click.
+          const sel = window.getSelection && window.getSelection();
+          const inside = (n) => !!n && n !== content && content.contains(n);
+          const hadPageSelection = !!(sel && sel.rangeCount && (inside(sel.anchorNode) || inside(sel.focusNode)));
           content.replaceChildren(node);
+          if (hadPageSelection) sel.removeAllRanges();
           totalLines = countLines(src);
           lastMarkdown = markdown;
           invalidate();

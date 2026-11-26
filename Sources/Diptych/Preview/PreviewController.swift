@@ -162,6 +162,9 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         // 1 MB document cost ~35 ms of main-thread time per render.
         // The mirrored selection rides along in the same call, so the page paints it on the new text in
         // the same turn as the render (no flash of a caret mapped onto the old text).
+        // While the preview has focus the user is working there: send no mirror (painting one would drop
+        // a selection they may have just made, before the page has reported it).
+        if hasFocus { mirroredSelection = nil }
         let selection: Any = mirroredSelection?.scriptArgument ?? NSNull()
         webView.callAsyncJavaScript("Diptych.render(md); Diptych.mirrorSelection(sel)",
                                     arguments: ["md": markdown, "sel": selection], in: nil, in: .page) { result in
