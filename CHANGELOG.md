@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (2026-11-26)
 
 ### New
 
@@ -24,6 +24,7 @@
 
 - The mirrored selection doesn't scroll either pane, so with Sync Scrolling off it can be out of view.
 - Quick Open searches at most 5,000 Markdown files and 30,000 entries, 8 folders deep.
+- The app is signed ad hoc and not notarised, so macOS asks you to approve it the first time you open it.
 
 ## 1.2.0 (2026-11-25)
 

@@ -3,18 +3,18 @@
 A small, native macOS app for reading and lightly editing single Markdown files. Raw Markdown on the
 left, rendered preview on the right. No vaults, no workspaces: double-click a `.md` file and it opens.
 
-- One window per file, with Save, Autosave, Revert, Recent Documents and versions from the macOS document system.
+- One document per tab or window, with Save, Autosave, Revert, Recent Documents and versions from the macOS document system.
 - Editor only, Split or Preview only, with synchronised scrolling.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 
-New since 1.2 (on `main`, not yet released):
+New in 1.3 (see [CHANGELOG.md](CHANGELOG.md)):
 
 - **Tabs.** Documents open as tabs in the front window, and the tab bar shows even with one tab. Switch tabs with ⇧⌘[ and ⇧⌘] (or ⌃Tab). Turn this off in Settings ("Open documents in tabs"); windows then follow the System Settings choice. Hiding the tab bar (View ▸ Hide Tab Bar) is remembered for new windows.
 - **Quick Open** (File ▸ Quick Open…, ⇧⌘O): type part of a name to find a Markdown file in the current document's folder and its subfolders, or among Recent Documents, and press Return to open it. Matching ignores case and accents. Hidden folders, `.git`, `node_modules`, build folders and `~/Library` are skipped, and the search stops after 5,000 files or 30,000 entries.
 - **Mirrored selection.** In Split view the cursor and selection are mirrored between the panes: select text in one (double-click a word in the preview, say) and the same text is selected in the other. With no selection, the caret is shown in both. The pane you are not working in shows it without taking focus.
 
-New in 1.2 (see [CHANGELOG.md](CHANGELOG.md)):
+New in 1.2:
 
 - **Find in the preview.** In Preview mode, ⌘F opens a find bar above the page (⌘G / ⇧⌘G for next and previous, Match Case). In Split view, what you search for in the editor is highlighted in the preview too.
 - **Tables:** in a table, Tab and Shift-Tab move between cells (re-tidying the table as they go; Tab in the last cell adds a row), and Return adds a row below. Return on an empty last row leaves the table.
