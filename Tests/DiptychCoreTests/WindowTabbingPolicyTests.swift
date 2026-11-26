@@ -49,6 +49,16 @@ import Testing
         #expect(TabbingPolicy.rememberedTabBarChoice(openInTabs: false, tabCount: 1, isTabBarVisible: false) == nil)
     }
 
+    @Test func adjacentTabWrapsAround() {
+        #expect(TabbingPolicy.adjacentTabIndex(from: 0, count: 3, forward: true) == 1)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 2, count: 3, forward: true) == 0)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 0, count: 3, forward: false) == 2)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 1, count: 3, forward: false) == 0)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 0, count: 1, forward: true) == nil)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 0, count: 0, forward: false) == nil)
+        #expect(TabbingPolicy.adjacentTabIndex(from: 5, count: 3, forward: true) == nil)
+    }
+
     @Test func identifierIsStable() {
         #expect(TabbingPolicy.tabbingIdentifier == "com.diptych.document")
     }

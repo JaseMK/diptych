@@ -18,6 +18,13 @@ public enum TabbingPolicy {
         openInTabs ? .preferred : .automatic
     }
 
+    /// The tab to select for Show Next Tab / Show Previous Tab, wrapping around at either end, or
+    /// nil when there is no other tab.
+    public static func adjacentTabIndex(from index: Int, count: Int, forward: Bool) -> Int? {
+        guard count > 1, (0..<count).contains(index) else { return nil }
+        return (index + (forward ? 1 : count - 1)) % count
+    }
+
     /// System Settings ▸ Desktop & Dock ▸ "Prefer tabs when opening documents".
     public enum SystemPreference: Equatable, Sendable {
         case always, inFullScreen, manual

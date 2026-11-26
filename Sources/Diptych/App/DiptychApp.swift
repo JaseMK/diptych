@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct DiptychApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
     var body: some Scene {
         DocumentGroup(newDocument: MarkdownDocument()) { file in
             ContentView(document: file.$document, fileURL: file.fileURL, isEditable: file.isEditable)
@@ -13,5 +15,12 @@ struct DiptychApp: App {
         Settings {
             SettingsView()
         }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Before windows are restored, so WindowTabbing can tell restored windows from new ones.
+        WindowTabbing.shared.startObserving()
     }
 }

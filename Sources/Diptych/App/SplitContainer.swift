@@ -64,10 +64,14 @@ final class DiptychSplitViewController: NSSplitViewController {
             previewItem.isCollapsed = mode == .editor
         }
         applySavedRatio()
-        // A window opened with the tab bar's + button is resized to its tab group's frame just after
-        // it appears; apply the ratio again once that has happened.
-        DispatchQueue.main.async { [weak self] in self?.applySavedRatio() }
+        // A window that joins a tab group is resized to the group's frame just after it appears
+        // (with the tab bar's + button, for example). Keep applying the ratio to width changes
+        // for a moment, until the window has settled.
+        settlingUntil = CACurrentMediaTime() + 0.5
     }
+
+    /// Until this time, a change in the split view's width re-applies the remembered ratio.
+    private var settlingUntil: CFTimeInterval = 0
 
     private func applySavedRatio() {
         guard !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
@@ -89,6 +93,9 @@ final class DiptychSplitViewController: NSSplitViewController {
         // widths are incidental, so leave the stored ratio alone.
         let containerResized = abs(width - lastWidth) > 0.5
         lastWidth = width
+        if containerResized, CACurrentMediaTime() < settlingUntil, !isTransitioning {
+            DispatchQueue.main.async { [weak self] in self?.applySavedRatio() }   // not mid-layout
+        }
         guard !containerResized else { return }
         guard restoredRatio, !isTransitioning, !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
         guard width > 0 else { return }
