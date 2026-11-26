@@ -35,6 +35,7 @@ final class DiptychSplitViewController: NSSplitViewController {
         editorItem = NSSplitViewItem(viewController: PaneViewController(hosting: editorView))
         previewItem = NSSplitViewItem(viewController: PaneViewController(hosting: previewView))
         super.init(nibName: nil, bundle: nil)
+        splitView = dividerTrackingSplitView   // before the view loads
 
         for item in [editorItem, previewItem] {
             item.minimumThickness = Self.minimumPaneWidth
@@ -53,6 +54,9 @@ final class DiptychSplitViewController: NSSplitViewController {
 
     private static let ratioKey = "DiptychSplitRatio"
     private var restoredRatio = false
+    /// Tells a divider drag by the user apart from the window resizing the panes.
+    private let dividerTrackingSplitView = DividerTrackingSplitView()
+    private weak var observedWindow: NSWindow?
 
     override func viewDidAppear() {
         super.viewDidAppear()
@@ -68,6 +72,23 @@ final class DiptychSplitViewController: NSSplitViewController {
         // (with the tab bar's + button, for example). Keep applying the ratio to width changes
         // for a moment, until the window has settled.
         settlingUntil = CACurrentMediaTime() + 0.5
+        observeVersionBrowser()
+    }
+
+    /// Browse All Versions shrinks the window (the preview to its minimum, then the editor). Nothing
+    /// is saved meanwhile; when the browser closes and the window is back to its size, put the
+    /// remembered ratio back rather than leave the squeezed panes.
+    private func observeVersionBrowser() {
+        guard observedWindow == nil, let window = view.window else { return }
+        observedWindow = window
+        NotificationCenter.default.addObserver(self, selector: #selector(versionBrowserDidExit(_:)),
+                                               name: NSWindow.didExitVersionBrowserNotification, object: window)
+    }
+
+    @objc private func versionBrowserDidExit(_ notification: Notification) {
+        guard appliedMode == .split, !isTransitioning else { return }
+        // The window grows back to its size right after this notification; apply once it has.
+        DispatchQueue.main.async { [weak self] in self?.applySavedRatio() }
     }
 
     /// Until this time, a change in the split view's width re-applies the remembered ratio.
@@ -77,8 +98,7 @@ final class DiptychSplitViewController: NSSplitViewController {
         guard !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
         let width = splitView.bounds.width
         guard width > 2 * Self.minimumPaneWidth else { return }
-        let stored = UserDefaults.standard.double(forKey: Self.ratioKey)
-        let ratio = (0.2...0.8).contains(stored) ? stored : 0.5
+        let ratio = SplitRatioPolicy.ratioToApply(stored: UserDefaults.standard.double(forKey: Self.ratioKey))
         splitView.setPosition((width * ratio).rounded(), ofDividerAt: 0)
     }
 
@@ -88,18 +108,23 @@ final class DiptychSplitViewController: NSSplitViewController {
     override func splitViewDidResizeSubviews(_ notification: Notification) {
         super.splitViewDidResizeSubviews(notification)
         let width = splitView.bounds.width
-        // Only a divider drag (same overall width) expresses a preferred ratio. When the whole split
-        // changes width (window resize, outline sidebar sliding or being resized) the panes'
-        // widths are incidental, so leave the stored ratio alone.
-        let containerResized = abs(width - lastWidth) > 0.5
+        let widthChanged = abs(width - lastWidth) > 0.5
         lastWidth = width
-        if containerResized, CACurrentMediaTime() < settlingUntil, !isTransitioning {
+        if SplitRatioPolicy.shouldReapplyAfterResize(splitWidthChanged: widthChanged,
+                                                     isSettling: CACurrentMediaTime() < settlingUntil,
+                                                     isTransitioning: isTransitioning) {
             DispatchQueue.main.async { [weak self] in self?.applySavedRatio() }   // not mid-layout
         }
-        guard !containerResized else { return }
-        guard restoredRatio, !isTransitioning, !editorItem.isCollapsed, !previewItem.isCollapsed else { return }
-        guard width > 0 else { return }
-        UserDefaults.standard.set(Double(editorItem.viewController.view.frame.width / width), forKey: Self.ratioKey)
+        // Only the user's divider drags are saved, never a resize the window caused (see the policy).
+        guard restoredRatio,
+              let ratio = SplitRatioPolicy.ratioToSave(
+                editorWidth: Double(editorItem.viewController.view.frame.width), splitWidth: Double(width),
+                splitWidthChanged: widthChanged,
+                userIsDraggingDivider: dividerTrackingSplitView.isTrackingDivider,
+                isTransitioning: isTransitioning,
+                bothPanesVisible: !editorItem.isCollapsed && !previewItem.isCollapsed)
+        else { return }
+        UserDefaults.standard.set(ratio, forKey: Self.ratioKey)
     }
 
     @available(*, unavailable)
@@ -164,6 +189,20 @@ final class DiptychSplitViewController: NSSplitViewController {
         } else {
             item.isCollapsed = collapsed
         }
+    }
+}
+
+/// A split view that knows when the user is dragging its divider. NSSplitView only gets a mouse-down
+/// on a divider (the panes cover the rest), and it tracks the drag inside `mouseDown`, so every
+/// resize that happens during that call comes from the user's drag.
+@MainActor
+private final class DividerTrackingSplitView: NSSplitView {
+    private(set) var isTrackingDivider = false
+
+    override func mouseDown(with event: NSEvent) {
+        isTrackingDivider = true
+        defer { isTrackingDivider = false }
+        super.mouseDown(with: event)
     }
 }
 
