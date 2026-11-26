@@ -14,6 +14,12 @@
 - **Mirrored selection.** In Split view, selecting text in one pane selects the same text in the other, and
   with no selection the caret is shown in both. The other pane shows it without taking focus.
 
+### Fixed
+
+- The editor/preview split remembers only the position you drag the divider to. Before, resizes made by
+  the window, such as File ▸ Revert To ▸ Browse All Versions, could save a lopsided split, so later windows
+  opened with the editor at about 65%.
+
 ### Known limits
 
 - The mirrored selection doesn't scroll either pane, so with Sync Scrolling off it can be out of view.
