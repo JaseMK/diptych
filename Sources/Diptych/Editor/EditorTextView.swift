@@ -47,6 +47,68 @@ final class EditorTextView: NSTextView {
 
     static let indentWidth = 4
 
+    // MARK: Mirrored caret (Split view)
+
+    /// Draws a caret where the preview's caret is while the editor is not the first responder (the real
+    /// insertion point is only drawn while it is). Cleared when the editor becomes first responder.
+    var showsMirroredCaret = false {
+        didSet { if showsMirroredCaret != oldValue { invalidateMirroredCaret() } }
+    }
+    private var mirroredCaretRect: NSRect?
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        if showsMirroredCaret { invalidateMirroredCaret() }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { showsMirroredCaret = false }
+        return accepted
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard showsMirroredCaret, window?.firstResponder !== self, selectedRange().length == 0,
+              let rect = mirroredCaretFrame(), rect.intersects(dirtyRect) else { return }
+        NSColor.controlAccentColor.withAlphaComponent(0.75).setFill()
+        rect.fill()
+    }
+
+    /// Redraws where the mirrored caret was and where it is now.
+    private func invalidateMirroredCaret() {
+        if let old = mirroredCaretRect { setNeedsDisplay(old.insetBy(dx: -2, dy: -2)) }
+        mirroredCaretRect = showsMirroredCaret ? mirroredCaretFrame() : nil
+        if let new = mirroredCaretRect { setNeedsDisplay(new.insetBy(dx: -2, dy: -2)) }
+    }
+
+    /// The caret's frame (view coordinates) at the selection's location.
+    private func mirroredCaretFrame() -> NSRect? {
+        guard let layoutManager, let textContainer, let storage = textStorage else { return nil }
+        let origin = textContainerOrigin
+        let index = min(selectedRange().location, storage.length)
+        let glyphs = layoutManager.numberOfGlyphs
+        var x: CGFloat
+        var line: NSRect
+        if index >= storage.length, !layoutManager.extraLineFragmentRect.isEmpty || glyphs == 0 {
+            // After a trailing newline, or an empty document: the extra line fragment.
+            let extra = layoutManager.extraLineFragmentRect
+            line = extra.isEmpty ? NSRect(x: 0, y: 0, width: 0, height: font?.boundingRectForFont.height ?? 16) : extra
+            x = line.minX + textContainer.lineFragmentPadding
+        } else if index >= storage.length {
+            // After the last character, on its line.
+            let last = layoutManager.glyphIndexForCharacter(at: storage.length - 1)
+            line = layoutManager.lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
+            x = layoutManager.boundingRect(forGlyphRange: NSRange(location: last, length: 1), in: textContainer).maxX
+        } else {
+            let glyph = layoutManager.glyphIndexForCharacter(at: index)
+            let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            x = fragment.minX + layoutManager.location(forGlyphAt: glyph).x
+        }
+        return NSRect(x: origin.x + x - 1, y: origin.y + line.minY, width: 2, height: max(line.height, 1)).integral
+    }
+
     /// Block state of the line containing a UTF-16 offset; lets Return behave plainly inside code.
     var lineStateProvider: ((Int) -> MarkdownLineState)?
     /// The document's file URL (nil when untitled). Pasted and dropped images are saved beside it.

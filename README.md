@@ -5,6 +5,7 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 
 - One window per file, with Save, Autosave, Revert, Recent Documents and versions from the macOS document system.
 - Editor only, Split or Preview only, with synchronised scrolling.
+- In Split view the cursor and selection are mirrored between the panes: select text in one (double-click a word in the preview, say) and the same text is selected in the other; with no selection, the caret is shown in both. The pane you are not working in shows it without taking focus.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 

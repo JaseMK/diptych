@@ -843,7 +843,329 @@
     };
   }
 
-  const core = { monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
+  // --- Selection mirroring (Split view) ----------------------------------------------------------
+  // The editor and the preview show each other's caret and selection. Positions travel as source
+  // points {line, column} (0-based line, UTF-16 column, like the host's LineIndex). Blocks already
+  // carry their source lines (data-line-start/-end, the scroll-sync mapping); within a block the
+  // rendered text is aligned with the block's source text to get down to the character.
+
+  /**
+   * Line starts and content ends (UTF-16) of `src`. Lines end at \n, \r\n or \r, as in markdown-it and
+   * the host's LineIndex, and a trailing terminator opens a final empty line.
+   */
+  function sourceLines(src) {
+    const s = String(src == null ? "" : src);
+    const starts = [0];
+    const ends = [];
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 10 || c === 13) {
+        ends.push(i);
+        if (c === 13 && s.charCodeAt(i + 1) === 10) i++;
+        starts.push(i + 1);
+      }
+    }
+    ends.push(s.length);
+    return { starts, ends, length: s.length };
+  }
+
+  /** Absolute UTF-16 offset of a source point; line and column are clamped to the text. */
+  function offsetOfPoint(lines, line, column) {
+    const l = Math.min(Math.max(Math.floor(Number(line) || 0), 0), lines.starts.length - 1);
+    const width = lines.ends[l] - lines.starts[l];
+    return lines.starts[l] + Math.min(Math.max(Math.floor(Number(column) || 0), 0), width);
+  }
+
+  /** Source point {line, column} of an absolute UTF-16 offset (clamped). */
+  function pointOfOffset(lines, offset) {
+    const o = Math.min(Math.max(offset, 0), lines.length);
+    let lo = 0, hi = lines.starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (lines.starts[mid] <= o) lo = mid; else hi = mid - 1;
+    }
+    return { line: lo, column: Math.min(o, lines.ends[lo]) - lines.starts[lo] };
+  }
+
+  /**
+   * The lines of block [start, end) that belong to the block itself: nested blocks' line ranges
+   * (`nested`: [[start, end]]) are left out. Returns sorted, disjoint [start, end] pairs.
+   */
+  function ownLineRanges(start, end, nested) {
+    const cuts = (nested || []).map((r) => [Math.max(r[0], start), Math.min(r[1], end)])
+      .filter((r) => r[0] < r[1]).sort((a, b) => a[0] - b[0]);
+    const out = [];
+    let at = start;
+    for (const [s, e] of cuts) {
+      if (s > at) out.push([at, s]);
+      at = Math.max(at, e);
+    }
+    if (at < end) out.push([at, end]);
+    if (out.length === 0) out.push([start, start + 1]); // nothing of its own (or zero height): its first line
+    return out;
+  }
+
+  /**
+   * The source text of some lines, joined by "\n", with `pos[i]` the absolute offset of character i
+   * (and `pos[text.length]` the offset just after the last one).
+   */
+  function blockSourceText(src, lines, ranges) {
+    const s = String(src == null ? "" : src);
+    let text = "";
+    const pos = [];
+    const count = lines.starts.length;
+    let prevLine = -1;
+    for (const [a, b] of ranges) {
+      for (let l = Math.max(a, 0); l < Math.min(b, count); l++) {
+        // The joining "\n" stands for the previous line's terminator.
+        if (prevLine >= 0) { text += "\n"; pos.push(lines.ends[prevLine]); }
+        const from = lines.starts[l], to = lines.ends[l];
+        text += s.slice(from, to);
+        for (let o = from; o < to; o++) pos.push(o);
+        prevLine = l;
+      }
+    }
+    if (prevLine >= 0) pos.push(lines.ends[prevLine]);
+    else {
+      const l = Math.min(Math.max(ranges.length ? ranges[0][0] : 0, 0), count - 1);
+      pos.push(lines.starts[l]);
+    }
+    return { text, pos };
+  }
+
+  const ALIGN_RUN = 8;      // longest run of rendered characters looked up in one go
+  const ALIGN_ANCHOR = 4;   // runs at least this long anchor the alignment; the gaps are filled after
+  const ALIGN_SKIP = 400;   // most source characters (markup) an anchor may skip
+
+  // Source that never shows as itself: link destinations and titles, reference labels, HTML tags and
+  // comments. Character references are masked too, but kept when trimming the source of unmatched
+  // text, so an entity's rendered character maps to the whole entity.
+  const ENTITY = /&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/g;
+  const INVISIBLE_MARKUP = [
+    /\]\((?:<[^>\n]*>|(?:[^()\s\\]|\\.|\((?:[^()\\]|\\.)*\))*)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^()\\]|\\.)*\)))?\s*\)/g,
+    /\]\[[^\][\n]*\]/g,
+    /<!--[\s\S]*?-->/g,
+    /<\/?[A-Za-z][A-Za-z0-9-]*(?:\s[^<>]*)?\/?>/g,
+  ];
+
+  const isAlignSpace = (c) => /\s/.test(c);
+  const ASCII_PUNCT = /[!-\/:-@\[-`{-~]/;
+
+  /**
+   * Source characters markdown-it renders literally even though they look like markup: the contents of
+   * code spans (a backtick run closed by a run of the same length) and backslash-escaped punctuation.
+   * Returns a Uint8Array with 1 at each such character.
+   */
+  function literalMask(S) {
+    const lit = new Uint8Array(S.length);
+    let i = 0;
+    while (i < S.length) {
+      const c = S[i];
+      if (c === "\\" && i + 1 < S.length && ASCII_PUNCT.test(S[i + 1])) { lit[i + 1] = 1; i += 2; continue; }
+      if (c !== "`") { i++; continue; }
+      let n = 1;
+      while (S[i + n] === "`") n++;
+      // The closing run: the next run of exactly n backticks (no escapes inside code spans).
+      let close = -1;
+      for (let j = i + n; j < S.length;) {
+        if (S[j] !== "`") { j++; continue; }
+        let m = 1;
+        while (S[j + m] === "`") m++;
+        if (m === n) { close = j; break; }
+        j += m;
+      }
+      if (close < 0) { i += n; continue; } // an unmatched run is literal backticks
+      lit.fill(1, i + n, close);
+      i = close + n;
+    }
+    return lit;
+  }
+
+  /**
+   * Masks (Uint8Array) over source that never shows as itself: 1 for link destinations and titles,
+   * reference labels, HTML tags and comments; 2 for character references (kept when trimming the source
+   * of unmatched text, so an entity's rendered character maps to the whole entity). Code spans and
+   * escaped characters are literal: the patterns run over a copy in which they are blanked out.
+   */
+  function markupMask(S) {
+    const lit = literalMask(S);
+    let scan = S;
+    if (lit.some((x) => x)) {
+      let out = "";
+      for (let i = 0; i < S.length; i++) out += lit[i] ? "\u0001" : S[i];
+      scan = out;
+    }
+    const masked = new Uint8Array(S.length);
+    for (const re of INVISIBLE_MARKUP.concat([ENTITY])) {
+      const kind = re === ENTITY ? 2 : 1;
+      re.lastIndex = 0;
+      for (let m = re.exec(scan); m; m = re.exec(scan)) masked.fill(kind, m.index, m.index + m[0].length);
+    }
+    return masked;
+  }
+
+  /**
+   * Align rendered text with the source text it came from. Rendered text is (nearly) a subsequence of
+   * its source: markup characters drop out, and so do link targets, HTML tags and entities (masked up
+   * front; code spans and escapes stay literal). Whitespace is ignored on both sides (soft breaks,
+   * indentation and "> " prefixes differ). Code blocks (opts.code) are literal and go line by line.
+   *
+   * Two passes: runs of at least ALIGN_ANCHOR characters are matched greedily, in order, as anchors
+   * (so stray letters of generated text cannot pull the alignment off course); then the rendered text
+   * between two anchors is matched greedily within the source between them.
+   *
+   * Returns {src, a, b}, one entry per rendered character: src[i] is the source index of a matched
+   * character (-1 otherwise; matched indices strictly increase), and [a[i], b[i]) the source it stands
+   * for: itself when matched; for unmatched text (entities, generated labels) the source between its
+   * matched neighbours, trimmed of whitespace and masked markup (maybe empty). Unmatched whitespace has
+   * -1, -1.
+   */
+  function alignTexts(rendered, source, opts) {
+    const R = String(rendered), S = String(source);
+    if (opts && opts.code) return alignCode(R, S);
+    const masked = markupMask(S);
+    const rIdx = [], sIdx = [];
+    let rStr = "", sStr = "";
+    for (let i = 0; i < R.length; i++) if (!isAlignSpace(R[i])) { rIdx.push(i); rStr += R[i]; }
+    for (let i = 0; i < S.length; i++) if (!masked[i] && !isAlignSpace(S[i])) { sIdx.push(i); sStr += S[i]; }
+
+    const src = new Array(R.length).fill(-1);
+    const take = (i, at, len) => { for (let t = 0; t < len; t++) src[rIdx[i + t]] = sIdx[at + t]; };
+
+    // Greedy longest runs of rStr[i0, i1) within sStr[j0, j1); runs shorter than minRun are not taken.
+    // Returns the anchors found as [i, at, len] (in order).
+    function greedy(i0, i1, j0, j1, minRun, maxSkip) {
+      const out = [];
+      let i = i0, j = j0;
+      while (i < i1 && j < j1) {
+        const window = sStr.substring(j, Math.min(j1, j + maxSkip + ALIGN_RUN));
+        let found = -1, len = 0;
+        for (let k = Math.min(ALIGN_RUN, i1 - i); k >= minRun && found < 0; k--) {
+          const at = window.indexOf(rStr.substr(i, k));
+          if (at >= 0 && at <= maxSkip) { found = at; len = k; }
+        }
+        if (found < 0) { i++; continue; }
+        out.push([i, j + found, len]);
+        i += len;
+        j += found + len;
+      }
+      return out;
+    }
+
+    const anchorRun = Math.max(1, Math.min(ALIGN_ANCHOR, rStr.length));
+    const anchors = greedy(0, rStr.length, 0, sStr.length, anchorRun, ALIGN_SKIP);
+    let ri = 0, sj = 0;
+    for (const [i, at, len] of anchors.concat([[rStr.length, sStr.length, 0]])) {
+      for (const [gi, gat, glen] of greedy(ri, i, sj, at, 1, Infinity)) take(gi, gat, glen);
+      take(i, at, len);
+      ri = i + len;
+      sj = at + len;
+    }
+    return withIntervals(R, S, src, masked);
+  }
+
+  /**
+   * Code blocks render their content verbatim, line for line: rendered line k is source line k, after
+   * an opening fence line, less any indentation markdown-it removed. Linear, so even a huge block stays
+   * cheap on every caret move.
+   */
+  function alignCode(R, S) {
+    const lines = [];
+    for (let p = 0; ;) {
+      const e = S.indexOf("\n", p);
+      if (e < 0) { lines.push([p, S.length]); break; }
+      lines.push([p, e]);
+      p = e + 1;
+    }
+    const first = /^[ \t]*(?:`{3,}|~{3,})/.test(S.slice(lines[0][0], lines[0][1])) ? 1 : 0;
+    const src = new Array(R.length).fill(-1);
+    for (let r = 0, k = 0; r <= R.length; k++) {
+      let e = R.indexOf("\n", r);
+      if (e < 0) e = R.length;
+      const L = first + k;
+      if (L < lines.length) {
+        const [ls, le] = lines[L];
+        const sl = S.slice(ls, le), rl = R.slice(r, e);
+        const shift = sl.endsWith(rl) ? sl.length - rl.length : Math.max(0, sl.indexOf(rl));
+        for (let t = 0; t < e - r && ls + shift + t < le; t++) src[r + t] = ls + shift + t;
+      }
+      if (e >= R.length) break;
+      r = e + 1;
+    }
+    return withIntervals(R, S, src, null);
+  }
+
+  /** Source intervals; unmatched characters take the trimmed gap between their matched neighbours. */
+  function withIntervals(R, S, src, masked) {
+    const a = new Array(R.length).fill(-1), b = new Array(R.length).fill(-1);
+    let prevEnd = 0; // just after the previous matched character
+    for (let k = 0; k < R.length; k++) {
+      if (src[k] >= 0) { a[k] = src[k]; b[k] = src[k] + 1; prevEnd = b[k]; continue; }
+      if (isAlignSpace(R[k])) continue;
+      let n = k + 1;
+      while (n < R.length && src[n] < 0) n++;
+      let lo = prevEnd, hi = n < R.length ? src[n] : S.length;
+      while (lo < hi && (isAlignSpace(S[lo]) || (masked && masked[lo] === 1))) lo++;
+      while (hi > lo && (isAlignSpace(S[hi - 1]) || (masked && masked[hi - 1] === 1))) hi--;
+      for (let t = k; t < n; t++) if (!isAlignSpace(R[t])) { a[t] = lo; b[t] = hi; }
+      k = n - 1;
+    }
+    return { src, a, b };
+  }
+
+  /**
+   * Source index (into the aligned source text) of rendered boundary `r` (0...rendered.length). A start
+   * or caret is the start of the character after it, or the end of the last non-space character before
+   * it when whitespace follows; an end (exclusive) is the end of the last non-space character before it.
+   */
+  function renderedToSource(map, r, isEnd) {
+    const { a, b } = map;
+    const n = a.length;
+    const at = Math.min(Math.max(r, 0), n);
+    if (!isEnd && at < n && a[at] >= 0) return a[at];
+    for (let k = at - 1; k >= 0; k--) if (a[k] >= 0) return b[k];
+    for (let k = at; k < n; k++) if (a[k] >= 0) return a[k];
+    return 0;
+  }
+
+  /**
+   * Rendered boundary for source index `q` (into the aligned source text). A start or caret goes before
+   * the first character whose source reaches past q (or just after the previous one when q is exactly
+   * where that one ends); an end (exclusive) goes after the last character whose source starts before q.
+   */
+  function sourceToRendered(map, q, isEnd) {
+    const { a, b } = map;
+    const n = a.length;
+    if (isEnd) {
+      for (let k = n - 1; k >= 0; k--) if (a[k] >= 0 && a[k] < q) return k + 1;
+      return 0;
+    }
+    let prev = -1, lastChar = -1;
+    for (let k = 0; k < n; k++) {
+      if (a[k] < 0) continue;
+      lastChar = k;
+      if (b[k] > q) {
+        if (a[k] <= q) return k;
+        return prev >= 0 && b[prev] === q ? prev + 1 : k;
+      }
+      prev = k;
+    }
+    for (let k = 0; k < n; k++) if (a[k] >= q) return k; // empty intervals at q
+    return lastChar + 1;
+  }
+
+  /** Index into a block source text (see blockSourceText) of absolute offset `offset`. */
+  function blockIndexOfOffset(pos, offset) {
+    let lo = 0, hi = pos.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pos[mid] < offset) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
+    monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -942,6 +1264,7 @@
       end: (i) => items[i].e,
       top: (i) => items[i].el.getBoundingClientRect().top + sc.scrollTop,
       bottom: (i) => items[i].el.getBoundingClientRect().bottom + sc.scrollTop,
+      el: (i) => items[i].el,
       _y0: y0,
     };
     return blockCache;
@@ -998,11 +1321,13 @@
   let realignTimer = 0;
   function layoutChanged() {
     invalidate();
+    if (mirrorRange) requestAnimationFrame(function () { try { placeCaret(); } catch (e) { /* repainted below */ } });
     clearTimeout(realignTimer);
     realignTimer = setTimeout(function () {
       if (drivenLine !== null) {
         try { applyScrollToLine(drivenLine); } catch (e) { console.error("Diptych: realign failed", e); }
       }
+      if (mirrorRequest) safePaintMirror(); // diagrams and the like may have replaced the mapped nodes
     }, 100);
   }
   window.addEventListener("resize", layoutChanged);
@@ -1048,6 +1373,8 @@
     const msg = (err && err.stack) ? String(err.stack) : String(err);
     content.innerHTML = '<div class="render-error"><strong>' + escapeHtml(prefix) + "</strong>\n" + escapeHtml(msg) + "</div>";
     invalidate();
+    clearBlockInfo();
+    try { clearMirrorMarks(); } catch (e) { /* nothing to clear */ }
     // The old matches point at nodes that were just removed: recount against the error message.
     try { if (finder.active) finder.refresh(); } catch (e) { console.error("Diptych: find refresh failed", e); }
   }
@@ -1157,6 +1484,7 @@
     el.classList.toggle("mermaid-failed", !res.svg);
     el.classList.add("mermaid-rendered");
     el.innerHTML = mermaidBlockHtml(res);
+    clearBlockInfo();
     refreshFindSoon();
   }
 
@@ -1282,6 +1610,301 @@
     }, 150);
   }
 
+  // --- Selection mirroring (Split view) ----------------------------------------------------------
+  // The user's own selection here is reported as {type: "selection", start, end} (source points); the
+  // host only acts on it while the preview has focus. The editor's selection arrives through
+  // Diptych.mirrorSelection and is drawn without touching the page's selection or focus: a custom
+  // highlight for a range, an overlay bar for a caret. Neither changes the DOM inside #content.
+  const MIRROR = "dt-mirror";
+  // Generated text with no counterpart in the source (maths, diagrams, callout titles).
+  const MIRROR_SKIP_CLASSES = ["katex", "callout-title", "mermaid-error", "eqno", "footnote-backref"];
+  let mirrorRequest = null;   // the editor's selection, re-applied after renders and layout changes
+  let mirrorRange = null;     // the caret's live range, for repositioning
+  let caretEl = null;
+  let lastReported = "";
+  let sourceCache = { md: null, lines: null };
+  let blockInfoCache = new WeakMap();
+  const clearBlockInfo = () => { blockInfoCache = new WeakMap(); };
+
+  function sourceInfo() {
+    if (lastMarkdown === null) return null;
+    if (sourceCache.md !== lastMarkdown) sourceCache = { md: lastMarkdown, lines: sourceLines(lastMarkdown) };
+    return sourceCache;
+  }
+
+  function skipsMirrorText(el) {
+    const tag = String(el.tagName).toUpperCase();
+    if (tag === "SVG" || tag === "MATH" || FIND_SKIP_TAGS.has(tag)) return true;
+    if (el.hasAttribute && el.hasAttribute("hidden")) return true;
+    return !!el.classList && MIRROR_SKIP_CLASSES.some((c) => el.classList.contains(c));
+  }
+
+  /** A block's own text nodes (nested blocks left out), its source text, and their alignment. */
+  function blockInfo(el) {
+    const cached = blockInfoCache.get(el);
+    if (cached && (cached.nodes.length === 0 || cached.nodes[0].isConnected)) return cached;
+    const si = sourceInfo();
+    if (!si) return null;
+    const start = Number(el.getAttribute("data-line-start"));
+    const end = Number(el.getAttribute("data-line-end"));
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+    const nodes = [], starts = [], nested = [];
+    let text = "";
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (n.nodeType !== 1) return NodeFilter.FILTER_ACCEPT;
+        if (n.hasAttribute("data-line-start")) {
+          nested.push([Number(n.getAttribute("data-line-start")), Number(n.getAttribute("data-line-end"))]);
+          return NodeFilter.FILTER_REJECT;
+        }
+        return skipsMirrorText(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+      },
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.data) continue;
+      nodes.push(n);
+      starts.push(text.length);
+      text += n.data;
+    }
+    const source = blockSourceText(si.md, si.lines, ownLineRanges(start, end, nested));
+    // Code blocks are literal: nothing in them is markup to mask.
+    const code = String(el.tagName).toUpperCase() === "PRE";
+    const info = { el, start, end, nodes, starts, text, source, map: cachedAlignment(text, source.text, code) };
+    blockInfoCache.set(el, info);
+    return info;
+  }
+
+  // Alignments by text, so they survive renders (every render makes new elements, and the layout repaint
+  // after it maps the same blocks again). A block being typed in misses, but code blocks align linearly.
+  const ALIGN_CACHE_MAX = 32;
+  const alignCache = new Map();
+  function cachedAlignment(text, source, code) {
+    const key = (code ? "c" : "t") + text.length + "\u0000" + text + "\u0000" + source;
+    let map = alignCache.get(key);
+    if (map) { alignCache.delete(key); alignCache.set(key, map); return map; } // most recently used last
+    map = alignTexts(text, source, { code });
+    if (alignCache.size >= ALIGN_CACHE_MAX) alignCache.delete(alignCache.keys().next().value);
+    alignCache.set(key, map);
+    return map;
+  }
+
+  /** Rendered offset (into blockInfo's text) of a DOM point inside the block. */
+  function renderedOffsetIn(info, node, offset) {
+    const at = document.createRange();
+    at.setStart(node, offset);
+    let r = 0;
+    for (let k = 0; k < info.nodes.length; k++) {
+      const t = info.nodes[k];
+      if (t === node) return r + Math.min(offset, t.data.length);
+      if (at.comparePoint(t, t.data.length) <= 0) { r += t.data.length; continue; } // wholly before the point
+      break;
+    }
+    return r;
+  }
+
+  /** Source point of a DOM point, or null outside the rendered document. */
+  function sourcePointOf(node, offset, isEnd) {
+    const si = sourceInfo();
+    if (!si || !node || !content.contains(node) || node === content) return null;
+    const el = (node.nodeType === 1 ? node : node.parentNode).closest("[data-line-start]");
+    if (el && content.contains(el)) {
+      const info = blockInfo(el);
+      if (info) {
+        const q = renderedToSource(info.map, renderedOffsetIn(info, node, offset), isEnd);
+        return pointOfOffset(si.lines, info.source.pos[q]);
+      }
+    }
+    // Raw HTML and the like: fall back to the scroll mapping's line at the point's height.
+    const range = document.createRange();
+    range.setStart(node, offset);
+    const rect = range.getBoundingClientRect();
+    const element = node.nodeType === 1 ? node : node.parentNode;
+    const top = (rect.height > 0 ? rect.top : element.getBoundingClientRect().top) + scroller().scrollTop;
+    return { line: Math.min(Math.floor(offsetToLine(blocks(), top)), si.lines.starts.length - 1), column: 0 };
+  }
+
+  /** DOM point for rendered offset `r` of a block (between two nodes: the end of one for an end, else the next's start). */
+  function domPointIn(info, r, isEnd) {
+    if (info.nodes.length === 0) return { node: info.el, offset: isEnd ? info.el.childNodes.length : 0 };
+    for (let k = 0; k < info.nodes.length; k++) {
+      const s = info.starts[k], len = info.nodes[k].data.length;
+      if (r < s + len || (r === s + len && (isEnd || k === info.nodes.length - 1))) {
+        return { node: info.nodes[k], offset: Math.max(0, r - s) };
+      }
+    }
+    const lastNode = info.nodes[info.nodes.length - 1];
+    return { node: lastNode, offset: lastNode.data.length };
+  }
+
+  /** DOM point for a source point, via the innermost block holding its line (or the block before it). */
+  function domPointOf(point, isEnd) {
+    const si = sourceInfo();
+    if (!si) return null;
+    const b = blocks();
+    if (b.count === 0) return { node: content, offset: 0 };
+    const line = Math.min(Math.max(Math.floor(Number(point.line) || 0), 0), si.lines.starts.length - 1);
+    let lo = 0, hi = b.count - 1;
+    if (b.start(0) > line) return domPointIn(blockInfo(b.el(0)) || { el: b.el(0), nodes: [] }, 0, false);
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (b.start(mid) <= line) lo = mid; else hi = mid - 1;
+    }
+    const info = blockInfo(b.el(lo));
+    if (!info) return null;
+    if (line >= Math.max(info.end, info.start + 1)) return domPointIn(info, info.text.length, true); // a gap after the block
+    const q = blockIndexOfOffset(info.source.pos, offsetOfPoint(si.lines, point.line, point.column));
+    return domPointIn(info, sourceToRendered(info.map, q, isEnd), isEnd);
+  }
+
+  /** Viewport rect {left, top, height} for a caret at a collapsed range. */
+  function caretRect(range) {
+    const usable = (r) => r && r.height > 0;
+    let r = range.getClientRects()[0];
+    if (usable(r)) return { left: r.left, top: r.top, height: r.height };
+    const node = range.startContainer, off = range.startOffset;
+    if (node.nodeType === 3) {
+      const probe = document.createRange();
+      if (off < node.data.length) {
+        probe.setStart(node, off); probe.setEnd(node, off + 1);
+        r = probe.getClientRects()[0];
+        if (usable(r)) return { left: r.left, top: r.top, height: r.height };
+      }
+      if (off > 0) {
+        probe.setStart(node, off - 1); probe.setEnd(node, off);
+        const rects = probe.getClientRects();
+        r = rects[rects.length - 1];
+        if (usable(r)) return { left: r.right, top: r.top, height: r.height };
+      }
+    }
+    const el = node.nodeType === 1 ? (node.childNodes[off] && node.childNodes[off].nodeType === 1 ? node.childNodes[off] : node) : node.parentNode;
+    const box = el.getBoundingClientRect();
+    const lineHeight = parseFloat(getComputedStyle(el).fontSize) * 1.4 || 20;
+    return { left: box.left, top: box.top, height: Math.min(box.height || lineHeight, lineHeight) };
+  }
+
+  function placeCaret() {
+    if (!mirrorRange || !mirrorRange.startContainer.isConnected) { if (caretEl) caretEl.hidden = true; return; }
+    if (!caretEl) {
+      caretEl = document.createElement("div");
+      caretEl.id = "dt-mirror-caret";
+      caretEl.setAttribute("aria-hidden", "true");
+      document.body.appendChild(caretEl); // outside #content: never exported, copied or searched
+    }
+    const r = caretRect(mirrorRange);
+    const sc = scroller();
+    caretEl.style.left = (r.left + sc.scrollLeft) + "px";
+    caretEl.style.top = (r.top + sc.scrollTop) + "px";
+    caretEl.style.height = r.height + "px";
+    caretEl.hidden = false;
+  }
+
+  function clearMirrorMarks() {
+    if (window.CSS && CSS.highlights) CSS.highlights.delete(MIRROR);
+    mirrorRange = null;
+    if (caretEl) caretEl.hidden = true;
+  }
+
+  /** Draw the editor's selection (mirrorRequest) on the current DOM. */
+  function paintMirror() {
+    clearMirrorMarks();
+    if (!mirrorRequest) return;
+    // The page's own selection would compete with the mirror; drop it (the editor is the active pane).
+    const sel = window.getSelection && window.getSelection();
+    // Its selectionchange is not reported: an empty selection never is. A selection whose report is
+    // still pending is the user's, just made: leave it (its report drops this mirror).
+    if (sel && sel.rangeCount && !selectionTicking) sel.removeAllRanges();
+    const { start, end } = mirrorRequest;
+    const caret = start.line === end.line && start.column === end.column;
+    const a = domPointOf(start, false);
+    const b = caret ? a : domPointOf(end, true);
+    if (!a || !b) return;
+    const range = document.createRange();
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset); // an end before the start collapses the range onto it
+    if (caret || range.collapsed) {
+      range.collapse(true);
+      mirrorRange = range;
+      placeCaret();
+    } else if (window.CSS && CSS.highlights && window.Highlight) {
+      const h = new Highlight(range);
+      h.priority = -1; // under find highlights
+      CSS.highlights.set(MIRROR, h);
+    }
+  }
+
+  function safePaintMirror() {
+    try { paintMirror(); } catch (e) { console.error("Diptych: selection mirror failed", e); }
+  }
+
+  let selectionTicking = false;
+  document.addEventListener("selectionchange", function () {
+    if (selectionTicking) return;
+    selectionTicking = true;
+    requestAnimationFrame(function () {
+      selectionTicking = false;
+      try { reportSelection(); } catch (e) { console.error("Diptych: selection report failed", e); }
+    });
+  });
+
+  /**
+   * A selection boundary moved into the document's text: unchanged inside #content, else the first text
+   * at or after it (a start) or the last text at or before it (an end), so ⌘A (which starts at <body>)
+   * and drags from the margin count. Null when there is no such text.
+   */
+  function clampToContent(node, offset, isEnd) {
+    if (!node) return null;
+    if (node !== content && content.contains(node)) return { node, offset };
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const first = () => { walker.currentNode = content; return walker.nextNode(); };
+    const last = () => { walker.currentNode = content; let n = null; while (walker.lastChild()) n = walker.currentNode; return n; };
+    let t;
+    if (node === content) {
+      if (isEnd) {
+        const after = content.childNodes[offset];
+        if (after) { walker.currentNode = after; t = walker.previousNode(); } else t = last();
+      } else {
+        const at = content.childNodes[offset];
+        if (!at) return null;
+        walker.currentNode = at;
+        t = at.nodeType === 3 ? at : walker.nextNode();
+      }
+    } else {
+      const whole = document.createRange();
+      whole.selectNodeContents(content);
+      let side;
+      try { side = whole.comparePoint(node, offset); } catch (e) { return null; }
+      if (side < 0) t = isEnd ? null : first();
+      else t = isEnd ? last() : null;
+    }
+    return t ? { node: t, offset: isEnd ? t.data.length : 0 } : null;
+  }
+
+  /** The user selected (or clicked) in the page: report it, and stop showing the editor's selection. */
+  function reportSelection() {
+    const sel = window.getSelection && window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+    const range = sel.getRangeAt(0);
+    // A selection of the page's own makes the page the active pane: the editor's mirror goes, even if
+    // the selection cannot be mapped (so a later repaint never wipes it).
+    if (!range.collapsed && mirrorRequest) { mirrorRequest = null; clearMirrorMarks(); }
+    // A caret outside the text (a click in the margin, WebKit's caret when the page takes focus) says
+    // nothing about the source; only a real selection that starts or ends outside it is clamped.
+    const inText = (n) => !!n && n !== content && content.contains(n);
+    if (range.collapsed && !inText(range.startContainer)) return;
+    const a = clampToContent(range.startContainer, range.startOffset, false);
+    const b = range.collapsed ? a : clampToContent(range.endContainer, range.endOffset, true);
+    if (!a || !b) return;
+    const start = sourcePointOf(a.node, a.offset, false);
+    if (!start) return;
+    let end = range.collapsed ? start : sourcePointOf(b.node, b.offset, true);
+    if (!end || end.line < start.line || (end.line === start.line && end.column < start.column)) end = start;
+    if (mirrorRequest) { mirrorRequest = null; clearMirrorMarks(); }
+    const key = start.line + ":" + start.column + "-" + end.line + ":" + end.column;
+    if (key === lastReported) return;
+    lastReported = key;
+    post({ type: "selection", start, end });
+  }
+
   window.Diptych = {
     render(markdown) {
       try {
@@ -1298,10 +1921,18 @@
           }
           rewriteDom(node);
           processMermaid(node); // cached diagrams are filled in now; the rest finish asynchronously
+          // A selection inside the old content collapses onto #content when it is replaced; that is not the
+          // user's doing, so drop it instead of letting its selectionchange be reported as a click.
+          const sel = window.getSelection && window.getSelection();
+          const inside = (n) => !!n && n !== content && content.contains(n);
+          const hadPageSelection = !!(sel && sel.rangeCount && (inside(sel.anchorNode) || inside(sel.focusNode)));
           content.replaceChildren(node);
+          if (hadPageSelection) sel.removeAllRanges();
           totalLines = countLines(src);
           lastMarkdown = markdown;
           invalidate();
+          clearBlockInfo();
+          safePaintMirror();
           if (finder.active) { try { finder.refresh(); } catch (e) { console.error("Diptych: find refresh failed", e); } }
           // Keep the reading position (the browser may have clamped it while content was swapped).
           if (keepTop > 0) {
@@ -1363,6 +1994,20 @@
     selectedText() {
       const sel = window.getSelection && window.getSelection();
       return sel ? String(sel) : "";
+    },
+
+    /**
+     * Split view: show the editor's selection, {start, end} as source points {line, column} (equal for
+     * a caret), or clear it with null. Drawn over the page; never scrolls, focuses or posts anything.
+     */
+    mirrorSelection(selection) {
+      try {
+        const point = (p) => ({ line: Number(p.line) || 0, column: Number(p.column) || 0 });
+        mirrorRequest = selection && selection.start && selection.end
+          ? { start: point(selection.start), end: point(selection.end) } : null;
+        lastReported = ""; // a later click on the same spot in the page is news again
+        paintMirror();
+      } catch (e) { console.error("Diptych.mirrorSelection failed", e); }
     },
 
     scrollToLine(line) {

@@ -42,7 +42,11 @@ final class WindowModel: ObservableObject {
             self.preview.render(newText)
             self.scheduleDerivedUpdate(newText)
         }
-        editor.onSelectionChange = { [weak self] range in self?.selectionChanged(range) }
+        editor.onSelectionChange = { [weak self] range in
+            self?.selectionChanged(range)
+            self?.editorSelectionChanged()
+        }
+        preview.onSelectionReport = { [weak self] selection in self?.previewSelectionChanged(selection) }
         sync.onPositionChange = { [weak self] position in
             guard let self else { return }
             self.lastTopLine = position.line
@@ -276,6 +280,7 @@ final class WindowModel: ObservableObject {
             editor.focus()
         }
         updateFindMirror(for: mode)
+        updateSelectionMirror(for: mode)
         let saved = positionBeforeModeChange ?? editor.currentTopPosition()
         positionBeforeModeChange = nil
         pendingRestore = (saved, false)
@@ -294,6 +299,47 @@ final class WindowModel: ObservableObject {
             restore()
             self.pendingRestore = nil
         }
+    }
+
+    // MARK: Selection mirroring
+
+    /// An editor-to-preview update is queued for the end of this turn (coalesces bursts of changes).
+    private var selectionPushQueued = false
+
+    /// Split view shows each pane's caret and selection in the other; other modes show nothing mirrored.
+    private func updateSelectionMirror(for mode: ViewMode) {
+        if mode == .split {
+            pushEditorSelectionToPreview()
+        } else {
+            preview.mirrorSelection(nil)
+            editor.hideMirroredCaret()
+        }
+    }
+
+    /// The editor's selection changed: show it in the preview, unless the change is itself a mirror of
+    /// the preview's selection, or the preview has focus (then the user is working there, and any change
+    /// here is not theirs). Both checks guard against the panes bouncing a selection back and forth.
+    private func editorSelectionChanged() {
+        guard viewMode == .split, !editor.isApplyingMirroredSelection, !preview.hasFocus, !selectionPushQueued else { return }
+        selectionPushQueued = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.selectionPushQueued = false
+                guard self.viewMode == .split, !self.preview.hasFocus else { return }
+                self.pushEditorSelectionToPreview()
+            }
+        }
+    }
+
+    private func pushEditorSelectionToPreview() {
+        preview.mirrorSelection(SourceSelection(range: editor.selectedRange, in: editor.analysis().lineIndex))
+    }
+
+    /// The user selected or clicked in the preview (which has focus): select the same text in the editor.
+    private func previewSelectionChanged(_ selection: SourceSelection) {
+        guard viewMode == .split else { return }
+        editor.showMirroredSelection(selection.range(in: editor.analysis().lineIndex))
     }
 
     // MARK: Find
