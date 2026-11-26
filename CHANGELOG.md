@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Tabs.** Documents open as tabs in the front window, using the standard macOS window tabs, and the tab
+  bar shows even with one tab. ⇧⌘[ and ⇧⌘] switch tabs, as do ⌃Tab and ⌃⇧Tab. A new setting, "Open
+  documents in tabs", is on by default; with it off, windows follow the System Settings choice. Hiding the
+  tab bar is remembered for new windows. Separate windows stay separate when the app reopens them at launch.
+- **Quick Open** (File ▸ Quick Open…, ⇧⌘O). Type part of a name to find a Markdown file in the current
+  document's folder and its subfolders, or among Recent Documents. Matching ignores case and accents, and
+  matched letters are highlighted. Return opens the top match, or the one you moved to with the arrow keys.
+- **Mirrored selection.** In Split view, selecting text in one pane selects the same text in the other, and
+  with no selection the caret is shown in both. The other pane shows it without taking focus.
+
+### Known limits
+
+- The mirrored selection doesn't scroll either pane, so with Sync Scrolling off it can be out of view.
+- Quick Open searches at most 5,000 Markdown files and 30,000 entries, 8 folders deep.
+
 ## 1.2.0 (2026-11-25)
 
 ### New

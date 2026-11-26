@@ -5,9 +5,14 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 
 - One window per file, with Save, Autosave, Revert, Recent Documents and versions from the macOS document system.
 - Editor only, Split or Preview only, with synchronised scrolling.
-- In Split view the cursor and selection are mirrored between the panes: select text in one (double-click a word in the preview, say) and the same text is selected in the other; with no selection, the caret is shown in both. The pane you are not working in shows it without taking focus.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
+
+New since 1.2 (on `main`, not yet released):
+
+- **Tabs.** Documents open as tabs in the front window, and the tab bar shows even with one tab. Switch tabs with ⇧⌘[ and ⇧⌘] (or ⌃Tab). Turn this off in Settings ("Open documents in tabs"); windows then follow the System Settings choice. Hiding the tab bar (View ▸ Hide Tab Bar) is remembered for new windows.
+- **Quick Open** (File ▸ Quick Open…, ⇧⌘O): type part of a name to find a Markdown file in the current document's folder and its subfolders, or among Recent Documents, and press Return to open it. Matching ignores case and accents. Hidden folders, `.git`, `node_modules`, build folders and `~/Library` are skipped, and the search stops after 5,000 files or 30,000 entries.
+- **Mirrored selection.** In Split view the cursor and selection are mirrored between the panes: select text in one (double-click a word in the preview, say) and the same text is selected in the other. With no selection, the caret is shown in both. The pane you are not working in shows it without taking focus.
 
 New in 1.2 (see [CHANGELOG.md](CHANGELOG.md)):
 
@@ -72,6 +77,8 @@ click **Change All…**.
 | Shortcut | Action |
 |---|---|
 | ⌘N / ⌘O / ⌘S | New / Open / Save |
+| ⇧⌘O | Quick Open… |
+| ⇧⌘[ / ⇧⌘] | Previous / next tab |
 | ⇧⌘E | Export as HTML… |
 | ⌥⌘E | Export as PDF… |
 | ⌘P | Print… |

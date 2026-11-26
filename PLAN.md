@@ -748,11 +748,17 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
   only, so this is the one area that changes the toolchain. Decide on that before starting.
 
 ### 10.2 Moving between files
-- **Tabs:** turn on and polish the native macOS window tabs that `DocumentGroup` already provides. Show
-  the tab bar by default and switch with ⌘⇧[ / ⌘⇧]. (§9, requested)
+- **Tabs:** ✅ done (merged 2026-11-26). Native macOS window tabs: setting "Open documents in tabs" (on by
+  default), tab bar shown with one tab (hiding it is remembered), ⇧⌘[ / ⇧⌘] and ⌃Tab. SwiftUI hands over the
+  window only once it's on screen, so `WindowTabbing.swift` joins new windows to the front tab group itself;
+  windows that exist when restoration finishes are left alone, except a file the app was launched to open.
+  Pure logic in `DiptychCore/Windows/TabbingPolicy.swift`. Not tested in the app: dragging a tab out, and a
+  Finder double-click at cold launch.
 - **Open Folder:** an optional file-tree sidebar for the folder around the current file. It is not a vault
   and is never required.
-- **Quick Open (⌘⇧O):** fuzzy-find `.md` files in the open folder.
+- **Quick Open (⇧⌘O):** ✅ done (merged 2026-11-26). Fuzzy-finds Markdown files in the front document's
+  folder tree plus Recent Documents. Matching, scanning and ranking are in `DiptychCore/QuickOpen/`, the panel
+  in `Sources/Diptych/QuickOpen/`. The scanner takes any root folder, so Open Folder can reuse it.
 - Builds on the existing `LinkPolicy` `.openDocument` handling of relative `.md` links.
 
 ### 10.3 Search everywhere
@@ -766,6 +772,9 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
 - **Find in Folder (⇧⌘F):** once 10.2 exists.
 
 ### 10.4 Writing comfort
+- **Mirrored selection** *(built, merged 2026-11-26)*: in Split view the cursor and selection are mirrored
+  between the panes as source line and column (`DiptychCore/Preview/SourceSelection.swift`, plus alignment in
+  `preview.js` that skips link URLs, tags and entities but not code spans or escapes).
 - **Auto-pairing:** ✅ done. `(`, `[` and `` ` `` are paired (not `*`, `_`, `"` or `'`, and never inside a word, an
   inline code span or a code block); typing the closer moves over it and Backspace between a pair deletes both.
   Typing `*`, `_`, `` ` ``, `~`, `=`, `(` or `[` with text selected on one line wraps the selection. Setting
@@ -792,8 +801,8 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
   a Gatekeeper warning. Requires a paid Apple Developer account. (§9)
 
 ### 10.6 Suggested order
-1. Tabs and Quick Open (10.2): quick wins that answer the existing request.
-2. Find in the preview (10.3).
+1. ~~Tabs and Quick Open (10.2)~~ done. Open Folder is still to do.
+2. ~~Find in the preview (10.3)~~ done. Find and Replace is still to do.
 3. Writing comfort (10.4), with inline rendering last.
 4. Quick Look and the `diptych` command (10.1), after the Xcode decision.
 5. Trust and polish (10.5), with notarisation when the app is ready for other people.
