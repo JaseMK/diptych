@@ -59,6 +59,16 @@ struct DiptychCommands: Commands {
             Divider()
         }
 
+        // Window ▸ tabs (PLAN.md §10.2). AppKit adds Move Tab to New Window, Merge All Windows and its
+        // own Show Previous/Next Tab (⌃⇧⇥ / ⌃⇥); WindowTabbing hides those two in favour of these,
+        // and their ⌃Tab shortcuts keep working.
+        CommandGroup(after: .windowArrangement) {
+            Button("Show Previous Tab") { WindowTabbing.selectTab(next: false) }
+                .keyboardShortcut("[", modifiers: [.command, .shift])
+            Button("Show Next Tab") { WindowTabbing.selectTab(next: true) }
+                .keyboardShortcut("]", modifiers: [.command, .shift])
+        }
+
         // Edit ▸ Copy as Rich Text
         CommandGroup(after: .pasteboard) {
             Button("Copy as Rich Text") { model?.copyAsRichText() }

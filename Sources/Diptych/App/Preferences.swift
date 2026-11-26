@@ -12,6 +12,8 @@ enum Preferences {
     static let showStatusBar = "showStatusBar"          // Bool
     static let outlineWidth = "outlineWidth"            // Double, points (last width the user dragged to)
     static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
+    static let openInTabs = "openInTabs"                // Bool: new document windows join the frontmost as tabs
+    static let showTabBar = "showTabBar"                // Bool: tab bar shown on a window with one tab
 
     static let defaultViewModeDefault = ViewMode.split.rawValue
     static let fontSizeDefault: Double = 14
@@ -24,6 +26,8 @@ enum Preferences {
     static let outlineWidthDefault: Double = 220
     static let outlineWidthRange: ClosedRange<Double> = 140...420
     static let readingSettingsDefault = encodeReadingSettings(.default)
+    static let openInTabsDefault = true
+    static let showTabBarDefault = true
 
     /// Decodes the stored JSON; anything unreadable falls back to the defaults.
     static func decodeReadingSettings(_ json: String) -> ReadingSettings {
