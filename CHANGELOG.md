@@ -4,6 +4,8 @@
 
 ### New
 
+- **Runs on Intel Macs.** The download is now a universal app, so it runs natively on Apple silicon and
+  on Intel Macs that have macOS 15 Sequoia or later.
 - **Tabs.** Documents open as tabs in the front window, using the standard macOS window tabs, and the tab
   bar shows even with one tab. ⇧⌘[ and ⇧⌘] switch tabs, as do ⌃Tab and ⌃⇧Tab. A new setting, "Open
   documents in tabs", is on by default; with it off, windows follow the System Settings choice. Hiding the

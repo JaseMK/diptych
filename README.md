@@ -36,7 +36,8 @@ Not included: a Quick Look extension and a `diptych` command-line tool.
 
 ## Requirements
 
-- macOS 15 Sequoia or later, Apple Silicon.
+- macOS 15 Sequoia or later, on Apple silicon or Intel. Release builds (`make release`, `make dist`) are
+  universal; `make app` builds for this Mac only.
 - Swift 6 toolchain (Command Line Tools are enough; Xcode is not needed).
 - Node 16+ only if you want to run the JavaScript tests.
 
