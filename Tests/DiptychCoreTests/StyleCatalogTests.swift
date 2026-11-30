@@ -73,6 +73,20 @@ import Testing
         #expect(StyleCatalog.userStyles(in: folder.appendingPathComponent("absent")).isEmpty)
     }
 
+    @Test func samplesAreOfferedOnceAndNeverOverwrite() {
+        let available = ["Nord.css", "Dracula.css", "README.txt", ".hidden.css", "Solarized.css"]
+        // First run: every sample, sorted; non-styles are skipped.
+        #expect(StyleCatalog.samplesToInstall(available: available, alreadyOffered: [], existing: [])
+                == ["Dracula.css", "Nord.css", "Solarized.css"])
+        // A file of the same name (any case) is never overwritten.
+        #expect(StyleCatalog.samplesToInstall(available: available, alreadyOffered: [], existing: ["dracula.CSS", "Mine.css"])
+                == ["Nord.css", "Solarized.css"])
+        // A sample offered before and since deleted is not offered again; a new sample is.
+        #expect(StyleCatalog.samplesToInstall(available: available + ["Gruvbox.css"],
+                                              alreadyOffered: ["Dracula.css", "Nord.css", "Solarized.css"], existing: [])
+                == ["Gruvbox.css"])
+    }
+
     @Test func pickerKeepsAMissingChosenStyle() {
         let available: [StyleID] = [.user(fileName: "a.css")]
         #expect(StyleCatalog.userPickerEntries(available: available, selected: .book)

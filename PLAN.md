@@ -905,3 +905,21 @@ additive edits from both, and the lead merges them:
 | `PreviewController+Find.swift` (container layout for the bar) | R |
 | Shared, additive only: `Preferences.swift`, `SettingsView.swift`, `PreviewController.swift`, `OffscreenPreview.swift`, `Exporter.swift`, `WindowModel.swift`, `Commands.swift`, `preview.js`, `preview.css` | T and R |
 | `PLAN.md`, `CHANGELOG.md`, `README.md`, `docs/`, version number | lead |
+
+### 11.4 Sample styles
+
+Added 2026-11-30 at the user's request. Three sample user styles ship in `Resources/sample-styles/`
+(`Dracula.css`, `Solarized.css`, `Nord.css`), copied to `Contents/Resources/sample-styles/` by `build-app.sh`
+(kept out of `preview/`, whose CSS all goes into exports). They are references for people writing their own:
+
+- Each defines a palette as custom properties, maps it onto GitHub's `--color-*` variables, then colours
+  headings, links, callouts and highlight.js tokens. Every rule starts `html[data-style="user"]`, which wins
+  over the built-in colour themes (Sepia included) and is set for every user style.
+- Colours sit inside `@media screen`, so print and PDF stay black on white. Each has a light and a dark
+  palette under `prefers-color-scheme`, which follows the Colours setting. Nord also changes the type, outside
+  `@media screen`, to show a style can do more than colours. `Dracula.css` is the fully commented one.
+- **Installing:** the first time the style library starts (first preview or Settings), samples not offered
+  before are copied into the Styles folder, making it if need be. A file of the same name is never
+  overwritten, and a sample the user deletes is not copied again: the offered names are kept in
+  `offeredSampleStyles`. Logic in `StyleCatalog.samplesToInstall`, tested.
+- The palettes' MIT notices are in `THIRD-PARTY-NOTICES.md` and in each file's header.

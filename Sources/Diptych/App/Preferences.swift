@@ -14,6 +14,7 @@ enum Preferences {
     static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
     static let openInTabs = "openInTabs"                // Bool: new document windows join the frontmost as tabs
     static let showTabBar = "showTabBar"                // Bool: tab bar shown on a window with one tab
+    static let offeredSampleStyles = "offeredSampleStyles" // [String]: sample style files already copied into the Styles folder
     static let remoteContent = "remoteContent"          // RemoteContentSetting.rawValue (PLAN.md §11.2)
 
     static let defaultViewModeDefault = ViewMode.split.rawValue

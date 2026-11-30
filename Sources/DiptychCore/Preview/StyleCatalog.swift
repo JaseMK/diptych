@@ -109,6 +109,18 @@ public enum StyleCatalog {
             .map { StyleID.user(fileName: $0) }
     }
 
+    /// The sample styles to copy into the Styles folder (PLAN.md §11.4): the bundled samples that have not been
+    /// offered before and that the folder has no file of the same name for (compared ignoring case, like the
+    /// file system). A sample the user deleted is never offered again, and no file is ever overwritten.
+    public static func samplesToInstall(available: [String], alreadyOffered: Set<String>, existing: [String]) -> [String] {
+        let offered = Set(alreadyOffered.map { $0.lowercased() })
+        let present = Set(existing.map { $0.lowercased() })
+        return available
+            .filter(isUserStyleFileName)
+            .filter { !offered.contains($0.lowercased()) && !present.contains($0.lowercased()) }
+            .sorted()
+    }
+
     /// The user styles in `folder`: regular files only (symbolic links to files count). An absent or
     /// unreadable folder has none.
     public static func userStyles(in folder: URL, fileManager: FileManager = .default) -> [StyleID] {

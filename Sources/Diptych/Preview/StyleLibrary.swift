@@ -14,7 +14,7 @@ import DiptychCore
 final class StyleLibrary {
     static let shared = StyleLibrary()
 
-    /// The Styles folder. It may not exist yet: it is made on the first "Open Styles Folder…".
+    /// The Styles folder. Made when the sample styles are installed, or on "Open Styles Folder…".
     nonisolated static let folderURL: URL = StyleCatalog.stylesFolder(
         applicationSupport: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true))
@@ -26,6 +26,7 @@ final class StyleLibrary {
     @ObservationIgnored private var fileWatchers: [String: FileWatcher] = [:]
     @ObservationIgnored private var modificationDates: [String: Date] = [:]
     @ObservationIgnored private var hasScanned = false
+    @ObservationIgnored private var samplesChecked = false
     @ObservationIgnored private var debounce: Task<Void, Never>?
     @ObservationIgnored private let previews = NSHashTable<PreviewController>.weakObjects()
 
@@ -68,8 +69,46 @@ final class StyleLibrary {
         NSWorkspace.shared.open(Self.folderURL)
     }
 
-    /// Watches the folder if it exists and is not watched yet, and rescans it. Safe to call often.
+    /// The sample styles bundled with the app (`Contents/Resources/sample-styles`, PLAN.md §11.4).
+    nonisolated static let samplesURL: URL? = Bundle.main.resourceURL?.appendingPathComponent("sample-styles", isDirectory: true)
+
+    /// Copies bundled sample styles into the Styles folder (making it if need be): each sample once, never over
+    /// an existing file, and never again after the user deletes it. Remembered in `Preferences.offeredSampleStyles`.
+    static func installSampleStyles(defaults: UserDefaults = .standard, fileManager: FileManager = .default) {
+        guard let samplesURL, let available = try? fileManager.contentsOfDirectory(atPath: samplesURL.path) else { return }
+        let offered = Set(defaults.stringArray(forKey: Preferences.offeredSampleStyles) ?? [])
+        let existing = (try? fileManager.contentsOfDirectory(atPath: folderURL.path)) ?? []
+        let toInstall = StyleCatalog.samplesToInstall(available: available, alreadyOffered: offered, existing: existing)
+        var nowOffered = offered
+        for name in available where StyleCatalog.isUserStyleFileName(name) && !toInstall.contains(name) {
+            nowOffered.insert(name)   // already in the folder (or offered): counts as offered
+        }
+        if !toInstall.isEmpty {
+            do {
+                try fileManager.createDirectory(at: folderURL, withIntermediateDirectories: true)
+            } catch {
+                NSLog("Diptych: could not create the Styles folder: \(error.localizedDescription)")
+                return
+            }
+        }
+        for name in toInstall {
+            do {
+                try fileManager.copyItem(at: samplesURL.appendingPathComponent(name), to: folderURL.appendingPathComponent(name))
+                nowOffered.insert(name)
+            } catch {
+                NSLog("Diptych: could not copy the sample style \(name): \(error.localizedDescription)")
+            }
+        }
+        if nowOffered != offered { defaults.set(nowOffered.sorted(), forKey: Preferences.offeredSampleStyles) }
+    }
+
+    /// Watches the folder if it exists and is not watched yet, and rescans it. Safe to call often. The first
+    /// call also installs any sample styles not offered before.
     func startWatching() {
+        if !samplesChecked {
+            samplesChecked = true
+            Self.installSampleStyles()
+        }
         if folderSource == nil { armFolderSource() }
         refresh()
     }

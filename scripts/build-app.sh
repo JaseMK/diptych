@@ -63,6 +63,10 @@ else
 fi
 rm -rf "$STAGE"
 cp -R Resources/preview "$APP/Contents/Resources/preview"
+# Sample styles, copied into ~/Library/Application Support/Diptych/Styles on first run (PLAN.md 11.4). Kept out
+# of preview/, whose CSS files all go into exports.
+[[ -d Resources/sample-styles ]] || die "Resources/sample-styles is missing"
+cp -R Resources/sample-styles "$APP/Contents/Resources/sample-styles"
 # Diptych's own licence and the bundled libraries' licences travel with the app, as their terms require.
 for f in LICENSE THIRD-PARTY-NOTICES.md; do
   [[ -f "$f" ]] || die "$f is missing"

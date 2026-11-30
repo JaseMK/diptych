@@ -1,0 +1,90 @@
+/* Solarized for Diptych
+ *
+ * A sample style: Solarized Light in light mode and Solarized Dark in dark mode (Settings ▸ Preview ▸
+ * Colours picks which; Sepia counts as light). Duplicate and rename this file to make your own; Diptych
+ * never overwrites a file in this folder. Dracula.css explains each part in more detail.
+ *
+ * Colours: Solarized by Ethan Schoonover, https://ethanschoonover.com/solarized/
+ * Solarized is Copyright (c) 2011 Ethan Schoonover and released under the MIT licence.
+ *
+ * Solarized swaps four base tones between light and dark and keeps the eight accents the same, so the
+ * palette below only changes the base tones.
+ */
+
+/* 1. The palette. ------------------------------------------------------------------------------- */
+@media screen {
+  html[data-style="user"] {
+    --sol-base03: #002b36; --sol-base02: #073642; --sol-base01: #586e75; --sol-base00: #657b83;
+    --sol-base0: #839496;  --sol-base1: #93a1a1;  --sol-base2: #eee8d5;  --sol-base3: #fdf6e3;
+    --sol-yellow: #b58900; --sol-orange: #cb4b16; --sol-red: #dc322f;    --sol-magenta: #d33682;
+    --sol-violet: #6c71c4; --sol-blue: #268bd2;   --sol-cyan: #2aa198;   --sol-green: #859900;
+
+    /* Dark: background base03, highlights base02, body text base0, comments base01. */
+    --theme-scheme: dark;
+    --theme-bg: var(--sol-base03);
+    --theme-bg-raised: var(--sol-base02);
+    --theme-fg: var(--sol-base0);
+    --theme-fg-strong: var(--sol-base1);
+    --theme-muted: var(--sol-base01);
+  }
+}
+@media screen and (prefers-color-scheme: light) {
+  html[data-style="user"] {
+    /* Light: background base3, highlights base2, body text base00, comments base1. */
+    --theme-scheme: light;
+    --theme-bg: var(--sol-base3);
+    --theme-bg-raised: var(--sol-base2);
+    --theme-fg: var(--sol-base00);
+    --theme-fg-strong: var(--sol-base01);
+    --theme-muted: var(--sol-base1);
+  }
+}
+
+@media screen {
+  /* 2. The page and GitHub's colour variables. ------------------------------------------------------ */
+  html[data-style="user"] body { background: var(--theme-bg); }
+
+  html[data-style="user"] .markdown-body {
+    color-scheme: var(--theme-scheme);
+    --color-fg-default: var(--theme-fg);
+    --color-fg-muted: var(--theme-muted);
+    --color-fg-subtle: var(--theme-muted);
+    --color-canvas-default: var(--theme-bg);
+    --color-canvas-subtle: var(--theme-bg-raised);
+    --color-border-default: color-mix(in srgb, var(--theme-muted) 45%, var(--theme-bg));
+    --color-border-muted: var(--theme-bg-raised);
+    --color-neutral-muted: var(--theme-bg-raised);
+    --color-accent-fg: var(--sol-blue);
+    --color-accent-emphasis: var(--sol-blue);
+    --color-attention-subtle: color-mix(in srgb, var(--sol-yellow) 18%, transparent);
+    --color-danger-fg: var(--sol-red);
+    --color-success-fg: var(--sol-green);
+    color: var(--color-fg-default);
+  }
+
+  /* 3. Accents: emphasised text uses the stronger base tone; headings and links take accents. ------- */
+  html[data-style="user"] .markdown-body :is(h1, h2, h3, h4, h5, h6, strong) { color: var(--theme-fg-strong); }
+  html[data-style="user"] .markdown-body :is(h1, h2) { border-bottom-color: var(--theme-bg-raised); }
+  html[data-style="user"] .markdown-body a { color: var(--sol-blue); }
+  html[data-style="user"] .markdown-body :not(pre) > code { color: var(--sol-magenta); }
+  html[data-style="user"] .markdown-body blockquote { border-left-color: var(--sol-cyan); }
+
+  /* 4. Callouts. ---------------------------------------------------------------------------------- */
+  html[data-style="user"] .markdown-body blockquote.callout-note { --callout-color: var(--sol-blue); }
+  html[data-style="user"] .markdown-body blockquote.callout-tip { --callout-color: var(--sol-green); }
+  html[data-style="user"] .markdown-body blockquote.callout-important { --callout-color: var(--sol-violet); }
+  html[data-style="user"] .markdown-body blockquote.callout-warning { --callout-color: var(--sol-yellow); }
+  html[data-style="user"] .markdown-body blockquote.callout-caution { --callout-color: var(--sol-red); }
+
+  /* 5. Code (highlight.js token classes). ---------------------------------------------------------- */
+  html[data-style="user"] .markdown-body pre { color: var(--theme-fg); }
+  html[data-style="user"] .markdown-body :is(.hljs-comment, .hljs-quote) { color: var(--theme-muted); font-style: italic; }
+  html[data-style="user"] .markdown-body :is(.hljs-keyword, .hljs-selector-tag, .hljs-addition, .hljs-meta .hljs-keyword) { color: var(--sol-green); }
+  html[data-style="user"] .markdown-body :is(.hljs-string, .hljs-meta .hljs-string, .hljs-number, .hljs-regexp, .hljs-literal) { color: var(--sol-cyan); }
+  html[data-style="user"] .markdown-body :is(.hljs-title, .hljs-title.function_, .hljs-section, .hljs-name) { color: var(--sol-blue); }
+  html[data-style="user"] .markdown-body :is(.hljs-type, .hljs-title.class_, .hljs-built_in, .hljs-attr, .hljs-attribute) { color: var(--sol-yellow); }
+  html[data-style="user"] .markdown-body :is(.hljs-meta, .hljs-doctag, .hljs-symbol, .hljs-selector-class) { color: var(--sol-orange); }
+  html[data-style="user"] .markdown-body :is(.hljs-variable, .hljs-template-variable, .hljs-params, .hljs-tag) { color: var(--sol-violet); }
+  html[data-style="user"] .markdown-body .hljs-deletion { color: var(--sol-red); }
+  html[data-style="user"] .markdown-body :is(.hljs-subst, .hljs-operator, .hljs-punctuation) { color: var(--theme-fg); }
+}

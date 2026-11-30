@@ -1,0 +1,108 @@
+/* Dracula for Diptych
+ *
+ * A sample style. Diptych lists every .css file in this folder under Settings ▸ Preview ▸ Style, and
+ * reloads the preview each time you save the file. To make your own, duplicate this file, rename the
+ * copy and change it. Edits to this file are kept: Diptych never overwrites a file in this folder.
+ *
+ * Colours: Dracula (dark) and Alucard (light), from the Dracula spec, https://draculatheme.com/spec
+ * Dracula Theme is Copyright (c) 2023 Dracula Theme and released under the MIT licence.
+ *
+ * How it fits together
+ * - Every rule starts with html[data-style="user"]. Diptych sets that attribute whenever a style of
+ *   yours is chosen, and the extra weight lets these rules win over the built-in colour themes.
+ * - The page is styled through GitHub's colour variables (--color-fg-default and friends). Set those
+ *   and text, tables, quotes, code boxes and footnotes all follow.
+ * - Everything sits inside @media screen, so printing and PDF export stay black on white.
+ * - prefers-color-scheme follows Settings ▸ Preview ▸ Colours (Automatic follows the system), so this
+ *   style is Dracula in dark mode and Alucard in light mode. Sepia counts as light.
+ */
+
+/* 1. The palette. Change these values and the rest follows. -------------------------------------- */
+@media screen {
+  html[data-style="user"] {
+    --theme-scheme: dark;
+    --theme-bg: #282a36;          /* Background */
+    --theme-bg-raised: #343746;   /* code blocks, striped table rows (between Background and Selection) */
+    --theme-selection: #44475a;   /* Selection: borders, inline code */
+    --theme-fg: #f8f8f2;          /* Foreground */
+    --theme-comment: #6272a4;     /* Comment: muted text */
+    --theme-red: #ff5555;
+    --theme-orange: #ffb86c;
+    --theme-yellow: #f1fa8c;
+    --theme-green: #50fa7b;
+    --theme-cyan: #8be9fd;
+    --theme-purple: #bd93f9;
+    --theme-pink: #ff79c6;
+  }
+}
+@media screen and (prefers-color-scheme: light) {
+  html[data-style="user"] {
+    --theme-scheme: light;
+    --theme-bg: #fffbeb;
+    --theme-bg-raised: #f5f0dc;
+    --theme-selection: #cfcfde;
+    --theme-fg: #1f1f1f;
+    --theme-comment: #6c664b;
+    --theme-red: #cb3a2a;
+    --theme-orange: #a34d14;
+    --theme-yellow: #846e15;
+    --theme-green: #14710a;
+    --theme-cyan: #036a96;
+    --theme-purple: #644ac9;
+    --theme-pink: #a3144d;
+  }
+}
+
+@media screen {
+  /* 2. The page and GitHub's colour variables. ----------------------------------------------------- */
+  html[data-style="user"] body { background: var(--theme-bg); }
+
+  html[data-style="user"] .markdown-body {
+    color-scheme: var(--theme-scheme);
+    --color-fg-default: var(--theme-fg);
+    --color-fg-muted: var(--theme-comment);
+    --color-fg-subtle: var(--theme-comment);
+    --color-canvas-default: var(--theme-bg);
+    --color-canvas-subtle: var(--theme-bg-raised);
+    --color-border-default: var(--theme-selection);
+    --color-border-muted: var(--theme-selection);
+    --color-neutral-muted: color-mix(in srgb, var(--theme-selection) 70%, transparent);
+    --color-accent-fg: var(--theme-cyan);
+    --color-accent-emphasis: var(--theme-purple);
+    --color-attention-subtle: color-mix(in srgb, var(--theme-yellow) 20%, transparent);
+    --color-danger-fg: var(--theme-red);
+    --color-success-fg: var(--theme-green);
+    color: var(--color-fg-default);
+  }
+
+  /* 3. Accents: headings, links, emphasis. -------------------------------------------------------- */
+  html[data-style="user"] .markdown-body :is(h1, h2) { color: var(--theme-purple); border-bottom-color: var(--theme-selection); }
+  html[data-style="user"] .markdown-body :is(h3, h4, h5, h6) { color: var(--theme-pink); }
+  html[data-style="user"] .markdown-body a { color: var(--theme-cyan); }
+  html[data-style="user"] .markdown-body strong { color: var(--theme-orange); }
+  html[data-style="user"] .markdown-body em { color: var(--theme-yellow); }
+  html[data-style="user"] .markdown-body :not(pre) > code { color: var(--theme-green); }
+  html[data-style="user"] .markdown-body blockquote { border-left-color: var(--theme-purple); }
+
+  /* 4. Callouts (> [!NOTE] and friends) take their colour from --callout-color. -------------------- */
+  html[data-style="user"] .markdown-body blockquote.callout-note { --callout-color: var(--theme-cyan); }
+  html[data-style="user"] .markdown-body blockquote.callout-tip { --callout-color: var(--theme-green); }
+  html[data-style="user"] .markdown-body blockquote.callout-important { --callout-color: var(--theme-purple); }
+  html[data-style="user"] .markdown-body blockquote.callout-warning { --callout-color: var(--theme-orange); }
+  html[data-style="user"] .markdown-body blockquote.callout-caution { --callout-color: var(--theme-red); }
+
+  /* 5. Code. Fenced blocks are coloured by highlight.js, which tags each token with a class. ------- */
+  html[data-style="user"] .markdown-body pre { color: var(--theme-fg); }
+  html[data-style="user"] .markdown-body .hljs-comment,
+  html[data-style="user"] .markdown-body .hljs-quote { color: var(--theme-comment); font-style: italic; }
+  html[data-style="user"] .markdown-body :is(.hljs-keyword, .hljs-selector-tag, .hljs-tag, .hljs-name, .hljs-meta .hljs-keyword) { color: var(--theme-pink); }
+  html[data-style="user"] .markdown-body :is(.hljs-string, .hljs-meta .hljs-string, .hljs-symbol) { color: var(--theme-yellow); }
+  html[data-style="user"] .markdown-body :is(.hljs-title, .hljs-title.function_, .hljs-section, .hljs-attribute, .hljs-attr) { color: var(--theme-green); }
+  html[data-style="user"] .markdown-body :is(.hljs-type, .hljs-title.class_, .hljs-built_in, .hljs-selector-class) { color: var(--theme-cyan); font-style: italic; }
+  html[data-style="user"] .markdown-body :is(.hljs-number, .hljs-literal, .hljs-variable.constant_) { color: var(--theme-purple); }
+  html[data-style="user"] .markdown-body :is(.hljs-variable, .hljs-template-variable, .hljs-params) { color: var(--theme-orange); }
+  html[data-style="user"] .markdown-body :is(.hljs-regexp, .hljs-deletion) { color: var(--theme-red); }
+  html[data-style="user"] .markdown-body .hljs-addition { color: var(--theme-green); }
+  html[data-style="user"] .markdown-body :is(.hljs-meta, .hljs-doctag) { color: var(--theme-comment); }
+  html[data-style="user"] .markdown-body :is(.hljs-subst, .hljs-operator, .hljs-punctuation) { color: var(--theme-fg); }
+}
