@@ -28,6 +28,7 @@
       </a>
       <ul>
         <li><a href="#features">Features</a></li>
+        <li><a href="#styles">Styles</a></li>
         <li><a href="#shortcuts">Shortcuts</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="https://github.com/JaseMK/diptych">Source</a></li>
@@ -107,7 +108,7 @@
             <li><strong>Find in the page</strong> in Preview mode. In Split view, what you search for in the editor is highlighted on both sides.</li>
             <li><strong>Both sides follow your selection.</strong> Double-click a word in the preview and the same word is selected in the Markdown.</li>
             <li><strong>Reading settings</strong>: system, serif or monospaced type, text width, and Light, Dark or Sepia.</li>
-            <li><strong>Styles</strong>: GitHub, Academic or Book, or <a href="custom-styles.html">your own CSS</a>, starting from Dracula, Solarized and Nord samples.</li>
+            <li><strong>Styles</strong>: GitHub, Academic or Book, or <a href="#styles">your own CSS</a>, starting from Dracula, Solarized and Nord samples.</li>
           </ul>
         </div>
         <div class="feature-group">
@@ -133,6 +134,57 @@
             <li><strong>Blocks remote images in downloaded files</strong>, so opening one doesn't tell a server you read it.</li>
           </ul>
         </div>
+      </div>
+    </section>
+
+    <section class="section" id="styles" aria-labelledby="styles-h">
+      <h2 id="styles-h">Make it look your way</h2>
+      <p class="section__lede">Choose how the preview looks, or write your own style in CSS. Diptych comes with GitHub, Academic and Book, and puts Dracula, Solarized and Nord in your Styles folder to start from. Printing and export use your style too.</p>
+
+      <section class="carousel carousel--light" aria-roledescription="carousel" aria-label="The preview in six styles">
+        <div class="carousel__frame">
+          <figure class="slide is-active" role="group" aria-roledescription="slide" aria-label="1 of 6" data-caption="GitHub, the standard look.">
+            <img src="assets/screens/look-github.jpg" width="1100" height="760"
+                 alt="The sourdough recipe in Diptych's Preview mode with the GitHub style: a white page in a system font, with bold headings underlined by thin rules and a bordered ingredients table.">
+          </figure>
+          <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 6" data-caption="Academic: a serif page with numbered sections and book-style table rules, like a LaTeX paper." aria-hidden="true">
+            <img src="assets/screens/look-academic.jpg" width="1100" height="760" loading="lazy"
+                 alt="The recipe in the Academic style: a centred serif title, numbered section headings, and a table with only top, middle and bottom rules.">
+          </figure>
+          <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 6" data-caption="Book, here with the Sepia colours: centred small-capital headings and a comfortable book serif." aria-hidden="true">
+            <img src="assets/screens/look-book.jpg" width="1100" height="760" loading="lazy"
+                 alt="The recipe in the Book style on warm sepia paper, with a centred title, small-capital section headings and an opening line in small capitals.">
+          </figure>
+          <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 6" data-caption="Dracula, one of three sample styles to copy and change. Each has a light and a dark version." aria-hidden="true">
+            <img src="assets/screens/look-dracula.jpg" width="1100" height="760" loading="lazy"
+                 alt="The recipe in the Dracula sample style: a dark purple-grey page with purple headings and orange bold text.">
+          </figure>
+          <figure class="slide" role="group" aria-roledescription="slide" aria-label="5 of 6" data-caption="Solarized, a sample style, in its light version." aria-hidden="true">
+            <img src="assets/screens/look-solarized.jpg" width="1100" height="760" loading="lazy"
+                 alt="The recipe in the Solarized sample style: a cream page with grey-blue text and a beige striped table.">
+          </figure>
+          <figure class="slide" role="group" aria-roledescription="slide" aria-label="6 of 6" data-caption="Nord, a sample style that changes the typeface as well as the colours." aria-hidden="true">
+            <img src="assets/screens/look-nord.jpg" width="1100" height="760" loading="lazy"
+                 alt="The recipe in the Nord sample style: a dark slate page with pale text in Avenir Next.">
+          </figure>
+        </div>
+        <p class="carousel__caption" aria-live="polite">GitHub, the standard look.</p>
+        <div class="carousel__controls" hidden>
+          <button type="button" class="carousel__pause" aria-pressed="false">Pause</button>
+          <div class="carousel__dots">
+            <button type="button" data-slide="0" aria-current="true">GitHub</button>
+            <button type="button" data-slide="1">Academic</button>
+            <button type="button" data-slide="2">Book</button>
+            <button type="button" data-slide="3">Dracula</button>
+            <button type="button" data-slide="4">Solarized</button>
+            <button type="button" data-slide="5">Nord</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="styles-cta">
+        <a class="button button--primary" href="custom-styles.html">Make your own style</a>
+        <p>Save a <code>.css</code> file in the Styles folder and it appears in <strong>Settings ▸ Preview ▸ Style</strong>. The guide shows how, with the colour variables to set.</p>
       </div>
     </section>
 

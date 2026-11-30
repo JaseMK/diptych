@@ -1,10 +1,8 @@
-// Screenshot carousel: cross-fades between the screenshots every few seconds.
+// Screenshot carousels: each cross-fades between its screenshots every few seconds.
 // Pauses while the pointer or keyboard focus is on it, has a Pause button, and doesn't
 // advance on its own when the visitor prefers reduced motion. Without JavaScript the
 // first screenshot simply stays in place.
-(() => {
-  const root = document.querySelector(".carousel");
-  if (!root) return;
+document.querySelectorAll(".carousel").forEach((root) => {
   const slides = [...root.querySelectorAll(".slide")];
   const caption = root.querySelector(".carousel__caption");
   const controls = root.querySelector(".carousel__controls");
@@ -62,4 +60,4 @@
   controls.hidden = false;
   root.classList.add("is-ready");
   setPaused(pausedByUser);
-})();
+});

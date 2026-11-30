@@ -161,6 +161,19 @@ kbd {
 .carousel__dots button[aria-current="true"] { background: #fff; color: var(--indigo-deep); }
 .carousel__pause { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.45); }
 
+/* The styles carousel sits on the page background rather than the indigo hero. */
+.carousel--light { margin-top: 40px; }
+.carousel--light .slide img { box-shadow: 0 20px 44px -16px rgb(20 14 90 / 0.4), 0 0 0 1px rgb(0 0 0 / 0.1); }
+.carousel--light .carousel__caption { color: var(--muted); }
+.carousel--light .carousel__pause { color: var(--indigo-ink); box-shadow: inset 0 0 0 1px var(--line); }
+.carousel--light .carousel__pause:hover { color: var(--ink); box-shadow: inset 0 0 0 1px var(--muted); }
+
+.styles-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 28px; }
+.styles-cta p { margin: 0; max-width: 52ch; color: var(--muted); }
+.styles-cta strong { color: var(--ink); }
+.section .button--primary { background: var(--indigo); color: #fff; }
+.section .button--primary:hover { background: var(--indigo-deep); }
+
 /* ---------- Sections ---------- */
 
 .section { max-width: var(--page); margin: 0 auto; padding: clamp(64px, 9vw, 112px) var(--gutter) 0; }
