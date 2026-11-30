@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-11-30)
 
 ### New
 
@@ -10,6 +10,10 @@
 - **Your own styles.** Put a `.css` file in `~/Library/Application Support/Diptych/Styles/` ("Open Styles
   Folder…" in the Style picker) and it appears in the picker. Saving the file updates open documents straight
   away. Fonts and images beside the CSS file load through relative `url()`s.
+- **Sample styles to start from.** Dracula, Solarized and Nord are copied into the Styles folder the first
+  time Diptych 1.4 runs, each with a light and a dark version. Diptych never overwrites a file there, and a
+  sample you delete stays deleted. The website has a guide to writing your own:
+  <https://jasemk.github.io/diptych/custom-styles.html>.
 - Exported HTML, PDF and printing use the chosen style. Font, width and colours still apply to the screen only.
 - **Remote images can be blocked.** A new setting, **Load remote content**, has three choices: Always, Not in
   downloaded files (the default) or Never. A file counts as downloaded when macOS has marked it as coming from
