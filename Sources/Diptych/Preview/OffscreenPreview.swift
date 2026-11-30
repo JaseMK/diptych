@@ -75,6 +75,7 @@ final class OffscreenPreview: NSObject {
         window.orderFront(nil)
         webView.load(URLRequest(url: SchemeURL.indexURL))
         try await wait(timeout: timeout, what: "loading") { self.isReady }
+        await applyStyle()   // print and PDF use the chosen style (PreviewController+Styles.swift)
         _ = try? await webView.evaluateJavaScript("Diptych.render(\(JSLiteral.string(markdown)))")
         try await wait(timeout: timeout, what: "rendering") { self.hasRendered }
 

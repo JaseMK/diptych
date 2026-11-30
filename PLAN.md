@@ -845,6 +845,17 @@ colours. It sits on top of the existing colour **theme** (Automatic, Light, Dark
   (documented limit: fonts beside a user style are not embedded in exported HTML).
 - **Pure logic in DiptychCore** (`Preview/StyleCatalog.swift`): style id parsing and encoding, listing a folder
   into sorted display names, and the `style` host resolution. Tested with Swift Testing.
+- **Notes from building it (workstream T):**
+  - `user:<file name>` keeps the extension (`user:Night.css`), so it names exactly one file whatever the case
+    of `.css`. The page sets `data-style="user"` for every user style.
+  - Settings saved before 1.4 have no `style` key and say `"font": "system"` because System was the default;
+    those decode as Style default (`auto`), which looks identical with GitHub but lets a chosen style's font show.
+  - `preview.css` now sets body type on `.markdown-body` (class weight) instead of `#content.markdown-body`,
+    so a user style's plain `.markdown-body { font-family: … }` takes effect. Layout stays on `#content`.
+  - Exported HTML inlines only the chosen built-in style's sheet (not both). Copy as Rich Text's HTML flavour
+    shares the export page, so it carries the style too; its RTF flavour is unchanged.
+  - The picker keeps a chosen user style whose file has gone, as "Name (missing)", so the setting is visible.
+  - The style host resolution lives in `SchemeURL.styleResource` next to the other hosts.
 
 ### 11.2 Remote content blocking (workstream R)
 

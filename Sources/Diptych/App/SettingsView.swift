@@ -43,7 +43,9 @@ struct SettingsView: View {
             }
 
             Section("Preview") {
+                StylePicker(style: reading.style)
                 Picker("Font:", selection: reading.font) {
+                    Text("Style default").tag(ReadingSettings.Font.auto)
                     Text("System").tag(ReadingSettings.Font.system)
                     Text("Serif").tag(ReadingSettings.Font.serif)
                     Text("Monospaced").tag(ReadingSettings.Font.mono)
@@ -54,7 +56,7 @@ struct SettingsView: View {
                     Text("Wide").tag(ReadingSettings.Width.wide)
                     Text("Full").tag(ReadingSettings.Width.full)
                 }
-                Picker("Theme:", selection: reading.theme) {
+                Picker("Colours:", selection: reading.theme) {
                     Text("Automatic").tag(ReadingSettings.Theme.auto)
                     Text("Light").tag(ReadingSettings.Theme.light)
                     Text("Dark").tag(ReadingSettings.Theme.dark)
