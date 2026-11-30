@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.4.0 (unreleased)
+
+### New
+
+- **Styles for the preview.** Settings ▸ Preview has a new **Style** picker: GitHub (the look so far),
+  **Academic** (a LaTeX-like paper with numbered sections) and **Book** (a book serif with centred headings and
+  indented paragraphs). Styles work with every colour choice.
+- **Your own styles.** Put a `.css` file in `~/Library/Application Support/Diptych/Styles/` ("Open Styles
+  Folder…" in the Style picker) and it appears in the picker. Saving the file updates open documents straight
+  away. Fonts and images beside the CSS file load through relative `url()`s.
+- Exported HTML, PDF and printing use the chosen style. Font, width and colours still apply to the screen only.
+- **Remote images can be blocked.** A new setting, **Load remote content**, has three choices: Always, Not in
+  downloaded files (the default) or Never. A file counts as downloaded when macOS has marked it as coming from
+  the internet (browsers, Mail, Messages and AirDrop do this). Blocked images show their description in a
+  dashed box, and a bar above the preview offers **Load Remote Content** for that window (also in the View
+  menu). This stops a downloaded document from telling a server when it was opened.
+
+### Changed
+
+- The preview's "Theme" setting is now called **Colours**.
+- The Font setting has a new default, **Style default**, which uses the chosen style's font.
+
+### Known limits
+
+- Fonts that sit beside a user style are not embedded in exported HTML.
+- A user style that loads fonts from the web gets them only in windows where remote content is allowed.
+
 ## 1.3.2 (2026-11-30)
 
 - **Help ▸ Diptych Help** (⌘?) now opens the Diptych website instead of saying that no help is available.

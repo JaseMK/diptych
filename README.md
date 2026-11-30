@@ -8,6 +8,15 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 
+New in 1.4 (see [CHANGELOG.md](CHANGELOG.md)):
+
+- **Styles.** Settings ▸ Preview ▸ Style picks how the preview looks: GitHub, Academic or Book, or a `.css` file
+  of your own in `~/Library/Application Support/Diptych/Styles/`. Your style can target `.markdown-body` and use
+  the `--color-*` variables so it works in light, dark and sepia. Saved changes show at once, and export and
+  print use the style.
+- **Remote content blocking.** Settings ▸ Load remote content: Always, Not in downloaded files (default) or
+  Never. Blocked documents show a bar with **Load Remote Content** for that window.
+
 New in 1.3 (see [CHANGELOG.md](CHANGELOG.md)):
 
 - **Tabs.** Documents open as tabs in the front window, and the tab bar shows even with one tab. Switch tabs with ⇧⌘[ and ⇧⌘] (or ⌃Tab). Turn this off in Settings ("Open documents in tabs"); windows then follow the System Settings choice. Hiding the tab bar (View ▸ Hide Tab Bar) is remembered for new windows.
