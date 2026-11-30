@@ -24,7 +24,8 @@ final class DiptychSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let requestURL = urlSchemeTask.request.url
         guard let requestURL, let root = resourcesRoot,
-              let fileURL = SchemeURL.resolve(requestURL, resourcesRoot: root, documentFolder: documentFolder)
+              let fileURL = SchemeURL.resolve(requestURL, resourcesRoot: root, documentFolder: documentFolder,
+                                              stylesFolder: StyleLibrary.folderURL)
         else {
             fail(urlSchemeTask, url: requestURL, status: 404)
             return

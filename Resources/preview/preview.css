@@ -20,10 +20,15 @@ body {
   margin: 0 auto;
   padding: 36px 40px 96px;
   min-height: 100vh;
+  background: transparent;
+}
+
+/* Body type at class weight, so a style (built in or the user's, PLAN.md 11.1) can set its own with a
+   plain `.markdown-body` rule. */
+.markdown-body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
   font-size: 16px;
   line-height: 1.6;
-  background: transparent;
 }
 
 @media (max-width: 600px) {
@@ -234,6 +239,11 @@ body {
   html[data-width="wide"] { --dt-content-width: 1100px; }
   html[data-width="full"] { --dt-content-width: none; }
 
+  /* data-font="auto" (Style default) has no rule: the style's own font shows. The others override any style. */
+  html[data-font="system"] #content.markdown-body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    font-size: 16px;
+  }
   html[data-font="serif"] #content.markdown-body {
     font-family: "New York", ui-serif, "Iowan Old Style", Palatino, Georgia, "Times New Roman", serif;
     font-size: 17px;

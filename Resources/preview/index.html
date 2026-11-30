@@ -10,13 +10,15 @@
   (only when served from diptych:), AFTER these assets are requested, so a static <base> here would
   break the relative asset URLs below.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src diptych: https: data:; script-src 'self' diptych://app; style-src 'self' diptych://app 'unsafe-inline'; img-src diptych: https: http: data: 'self'; object-src 'none'; base-uri diptych:">
+<meta http-equiv="Content-Security-Policy" content="default-src diptych: https: data:; script-src 'self' diptych://app; style-src 'self' diptych://app diptych://style 'unsafe-inline'; img-src diptych: https: http: data: 'self'; object-src 'none'; base-uri diptych:">
 <title>Preview</title>
 <link rel="stylesheet" href="vendor/gh-markdown.css">
 <link rel="stylesheet" href="vendor/hljs-light.min.css" media="print, screen and (prefers-color-scheme: light)">
 <link rel="stylesheet" href="vendor/hljs-dark.min.css" media="screen and (prefers-color-scheme: dark)">
 <link rel="stylesheet" href="vendor/katex/katex.min.css">
 <link rel="stylesheet" href="preview.css">
+<link rel="stylesheet" href="styles/academic.css">
+<link rel="stylesheet" href="styles/book.css">
 <link rel="stylesheet" href="print.css" media="print">
 </head>
 <body>

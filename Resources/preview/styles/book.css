@@ -1,0 +1,173 @@
+/* Book: a comfortable novel page. A warm book serif with generous leading, paragraphs indented with no
+   space between them, centred headings in small capitals and italics, the first line after a heading in
+   small capitals, an asterism for a section break, and quiet tables and quotations.
+
+   Built-in style (PLAN.md 11.1). Every rule is scoped by html[data-style="book"], so this sheet is inert
+   unless the style is chosen, and colours come only from the --color-* variables, so it works with every
+   colour theme (light, dark, sepia) and in print. Body text sets only the font of .markdown-body: headings
+   and the rest inherit it, so the Font setting (System, Serif, Monospaced) still overrides it. */
+
+html[data-style="book"] .markdown-body {
+  font-family: "Iowan Old Style", "Iowan Old Style BT", Charter, "Bitstream Charter", Palatino, "Book Antiqua",
+    Georgia, serif;
+  font-size: 18px;
+  line-height: 1.7;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+}
+
+/* Paragraphs: justified and hyphenated, a run of them set with no space between and the second and later
+   ones indented. Only top-level paragraphs: lists, quotes and table cells keep their own spacing. */
+html[data-style="book"] .markdown-body > p {
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+html[data-style="book"] .markdown-body > p:has(+ p) { margin-bottom: 0; }
+html[data-style="book"] .markdown-body > p + p:not(:has(> img:only-child)) { text-indent: 1.4em; }
+
+/* The opening line after a chapter or section heading is set in small capitals. */
+html[data-style="book"] .markdown-body :is(h1, h2) + p::first-line {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.04em;
+}
+
+/* Headings: centred, never bold. Chapters large, sections in spaced small capitals, then italics. */
+html[data-style="book"] .markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
+  font-weight: 400;
+  line-height: 1.3;
+  text-align: center;
+  color: inherit;
+  text-wrap: balance;
+}
+html[data-style="book"] .markdown-body h1 {
+  margin: 1.6em 0 1.2em;
+  font-size: 2.1em;
+  letter-spacing: 0.01em;
+}
+html[data-style="book"] .markdown-body h2 {
+  margin: 2.2em 0 1em;
+  font-size: 1.2em;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.12em;
+}
+html[data-style="book"] .markdown-body h3 {
+  margin: 1.8em 0 0.8em;
+  font-size: 1.1em;
+  font-style: italic;
+}
+html[data-style="book"] .markdown-body h4 {
+  margin: 1.5em 0 0.6em;
+  font-size: 1em;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.08em;
+}
+html[data-style="book"] .markdown-body :is(h5, h6) {
+  margin: 1.4em 0 0.5em;
+  font-size: 1em;
+  font-style: italic;
+}
+html[data-style="book"] .markdown-body h6 { color: var(--color-fg-muted); }
+
+/* Links: in the text colour, with a fine coloured underline. */
+html[data-style="book"] .markdown-body a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-accent-fg) 55%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+html[data-style="book"] .markdown-body a:hover { text-decoration-color: var(--color-accent-fg); }
+html[data-style="book"] .markdown-body a.footnote-backref,
+html[data-style="book"] .markdown-body sup a { text-decoration: none; color: var(--color-accent-fg); }
+
+/* Code is smaller than the body, in soft boxes. */
+html[data-style="book"] .markdown-body :not(pre) > code {
+  font-size: 0.8em;
+  border-radius: 4px;
+}
+html[data-style="book"] .markdown-body pre {
+  border-radius: 6px;
+  font-size: 0.76em;
+  line-height: 1.55;
+}
+
+/* Quotations: italic, indented, no bar. Callouts keep their look. */
+html[data-style="book"] .markdown-body blockquote:not(.callout) {
+  margin: 1.2em 2em;
+  padding: 0;
+  border: 0;
+  font-style: italic;
+  color: inherit;
+}
+html[data-style="book"] .markdown-body blockquote:not(.callout) :is(em, i) { font-style: normal; }
+
+/* Tables: centred, light rules between rows, no verticals, no stripes. */
+html[data-style="book"] .markdown-body table {
+  margin-left: auto;
+  margin-right: auto;
+  font-size: 0.9em;
+  line-height: 1.5;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+html[data-style="book"] .markdown-body table tr,
+html[data-style="book"] .markdown-body table tr:nth-child(2n) {
+  background-color: transparent;
+  border-top: 0;
+}
+html[data-style="book"] .markdown-body table :is(th, td) {
+  padding: 0.35em 1em;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-muted);
+}
+html[data-style="book"] .markdown-body table thead th {
+  border-bottom: 1px solid var(--color-fg-muted);
+  font-weight: 400;
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+html[data-style="book"] .markdown-body table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+html[data-style="book"] .markdown-body table.front-matter-table { margin-left: 0; }
+
+/* A section break is an asterism, not a line. */
+html[data-style="book"] .markdown-body hr {
+  height: auto;
+  margin: 1.6em 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  text-align: center;
+  line-height: 1;
+}
+html[data-style="book"] .markdown-body hr::before { content: none; }
+html[data-style="book"] .markdown-body hr::after {
+  display: block;
+  content: "\2042";
+  color: var(--color-fg-muted);
+  font-size: 1.2em;
+}
+
+/* Images sit centred in the column. */
+html[data-style="book"] .markdown-body > p > img:only-child {
+  display: block;
+  margin: 0 auto;
+}
+
+/* Footnotes: smaller, below a short centred rule. */
+html[data-style="book"] .markdown-body .footnotes {
+  font-size: 0.85em;
+  line-height: 1.55;
+}
+html[data-style="book"] .markdown-body .footnotes-sep {
+  width: 25%;
+  margin: 3em auto 1.2em;
+  border-top: 1px solid var(--color-fg-muted);
+}
+
+/* Printing keeps print.css's 11 pt size. */
+@media print {
+  html[data-style="book"] .markdown-body a { text-decoration-color: currentColor; }
+}

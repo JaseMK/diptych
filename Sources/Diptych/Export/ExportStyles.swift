@@ -21,8 +21,11 @@ enum ExportStyles {
         return ExportDocument.orderedStylesheets(files)
     }
 
-    /// The finished standalone HTML page for `bodyHTML`.
-    static func standalonePage(title: String, bodyHTML: String) -> String {
-        ExportDocument(title: title, bodyHTML: bodyHTML, stylesheets: bundledStylesheets()).render()
+    /// The finished standalone HTML page for `bodyHTML`, in `style` (PLAN.md §11.1): `data-style` on `<html>`,
+    /// only that built-in style's sheet, and a user style's CSS inlined last. Relative `url()`s in a user
+    /// style are left as they are, so fonts beside it are not embedded.
+    static func standalonePage(title: String, bodyHTML: String, style: StyleID = StyleLibrary.chosenStyle) -> String {
+        let sheets = ExportDocument.stylesheets(bundledStylesheets(), for: style, userCSS: StyleLibrary.userCSS(for: style))
+        return ExportDocument(title: title, bodyHTML: bodyHTML, stylesheets: sheets, style: style).render()
     }
 }

@@ -71,6 +71,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         super.init()
 
         messageProxy.handler = { [weak self] body in self?.handle(messageBody: body) }
+        StyleLibrary.shared.register(self)   // reloads the user style here when its file is saved
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsMagnification = false
