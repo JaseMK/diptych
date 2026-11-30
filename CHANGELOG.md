@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1 (2026-11-30)
+
+- Diptych is now released under the MIT licence. The licence, and the licences of the libraries bundled in
+  the preview, are included in the app.
+- **About Diptych** shows the copyright and licence, credits for the bundled libraries, and a link to the
+  project on GitHub.
+- **Help ▸ Acknowledgements** opens the bundled libraries' licences as a read-only document, and
+  **Help ▸ Diptych on GitHub** opens the project page.
+
 ## 1.3.0 (2026-11-26)
 
 ### New
