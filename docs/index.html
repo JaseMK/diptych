@@ -3,11 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Diptych: a small Markdown reader and editor for macOS</title>
+  <title>Diptych: a native Mac app for reading and editing Markdown</title>
   <meta name="description" content="Diptych is a free, open source macOS app for reading and lightly editing single Markdown files. Raw Markdown on the left, rendered preview on the right.">
   <meta property="og:title" content="Diptych">
   <meta property="og:description" content="Raw Markdown on the left, rendered preview on the right. A free, open source Mac app for single Markdown files.">
-  <meta property="og:image" content="assets/icon-512.png">
+  <meta property="og:url" content="https://jasemk.github.io/diptych/">
+  <meta property="og:image" content="https://jasemk.github.io/diptych/assets/screens/split-light.jpg">
+  <link rel="canonical" href="https://jasemk.github.io/diptych/">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <link rel="apple-touch-icon" href="assets/icon-512.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,11 +18,6 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <!--
-    Placeholders to replace before publishing (search for "YOUR-"):
-      https://github.com/YOUR-GITHUB-USER/diptych  – the source repository
-      https://buymeacoffee.com/YOUR-BMC-USER       – your Buy Me a Coffee page
-  -->
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="hero">
@@ -33,60 +30,65 @@
         <li><a href="#features">Features</a></li>
         <li><a href="#shortcuts">Shortcuts</a></li>
         <li><a href="#install">Install</a></li>
-        <li><a href="https://github.com/YOUR-GITHUB-USER/diptych">Source</a></li>
-        <li><a class="coffee coffee--small" href="https://buymeacoffee.com/YOUR-BMC-USER">
+        <li><a href="https://github.com/JaseMK/diptych">Source</a></li>
+        <li><a class="coffee coffee--small" href="https://buymeacoffee.com/zxlowvv5zg">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm12 1h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           Buy me a coffee</a></li>
       </ul>
     </nav>
 
     <div class="hero__intro" id="top">
-      <h1>Open a Markdown file.<br> See it both ways.</h1>
-      <p class="lede">Diptych is a small, native Mac app for reading and lightly editing one Markdown file at a time. Raw text on the left, the rendered page on the right. No vaults, no workspaces: double-click a <code>.md</code> file and it opens.</p>
+      <h1>A native Mac app for reading and editing Markdown</h1>
+      <p class="lede">Diptych opens one Markdown file at a time, with the raw text on the left and the rendered page on the right. No vaults, no workspaces: double-click a <code>.md</code> file and it opens.</p>
       <div class="actions">
-        <a class="button button--primary" href="https://github.com/YOUR-GITHUB-USER/diptych/releases/latest/download/Diptych.zip">Download for Mac</a>
-        <a class="button button--ghost" href="https://github.com/YOUR-GITHUB-USER/diptych">View the source</a>
+        <a class="button button--primary" href="https://github.com/JaseMK/diptych/releases/latest/download/Diptych.zip">Download for Mac</a>
+        <a class="button button--ghost" href="https://github.com/JaseMK/diptych">View the source</a>
       </div>
       <p class="fineprint">Version 1.3. Free and open source. macOS 15 Sequoia or later, Apple silicon or Intel.</p>
     </div>
 
-    <figure class="demo" aria-label="Try it: a live Markdown editor and preview">
-      <div class="demo__bar">
-        <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span class="demo__title">notes.md</span>
-        <div class="segmented" role="group" aria-label="View mode">
-          <button type="button" data-mode="editor" aria-pressed="false" title="Editor only (⌘1)">Editor</button>
-          <button type="button" data-mode="split" aria-pressed="true" title="Split (⌘2)">Split</button>
-          <button type="button" data-mode="preview" aria-pressed="false" title="Preview only (⌘3)">Preview</button>
+    <section class="carousel" aria-roledescription="carousel" aria-label="Screenshots of Diptych">
+      <div class="carousel__frame">
+        <figure class="slide is-active" role="group" aria-roledescription="slide" aria-label="1 of 4" data-caption="Split view: the Markdown source on the left and the rendered page on the right, with three files open as tabs.">
+          <picture>
+            <source srcset="assets/screens/split-dark.jpg" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/split-light.jpg" width="1100" height="760"
+                 alt="Diptych in Split view with three tabs open. The Markdown for a sourdough recipe is on the left, and the rendered recipe, with an ingredients table, is on the right.">
+          </picture>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4" data-caption="The outline sidebar lists the document's headings. Click one to jump to it in both panes." aria-hidden="true">
+          <picture>
+            <source srcset="assets/screens/outline-dark.jpg" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/outline-light.jpg" width="1100" height="760" loading="lazy"
+                 alt="Diptych in Split view with the outline sidebar open, listing the recipe's headings: Ingredients, Method, Timeline, Baking and Next time.">
+          </picture>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4" data-caption="Editor only, with Markdown syntax colouring." aria-hidden="true">
+          <picture>
+            <source srcset="assets/screens/editor-dark.jpg" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/editor-light.jpg" width="1100" height="760" loading="lazy"
+                 alt="Diptych showing only the editor, with the recipe's Markdown syntax coloured.">
+          </picture>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4" data-caption="Preview only, for reading, with the outline beside it." aria-hidden="true">
+          <picture>
+            <source srcset="assets/screens/preview-dark.jpg" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/preview-light.jpg" width="1100" height="760" loading="lazy"
+                 alt="Diptych showing only the rendered recipe, with the outline sidebar beside it.">
+          </picture>
+        </figure>
+      </div>
+      <p class="carousel__caption" aria-live="polite">Split view: the Markdown source on the left and the rendered page on the right, with three files open as tabs.</p>
+      <div class="carousel__controls" hidden>
+        <button type="button" class="carousel__pause" aria-pressed="false">Pause</button>
+        <div class="carousel__dots">
+          <button type="button" data-slide="0" aria-current="true">Split view</button>
+          <button type="button" data-slide="1">Outline</button>
+          <button type="button" data-slide="2">Editor only</button>
+          <button type="button" data-slide="3">Preview only</button>
         </div>
       </div>
-      <div class="demo__panes" data-mode="split">
-        <div class="pane pane--raw">
-        <label class="sr-only" for="source">Markdown source</label>
-        <pre class="raw__colour" id="highlight" aria-hidden="true"></pre>
-        <textarea id="source" class="raw__input" spellcheck="false"># Trip to Lisbon
-
-Things to sort out **before Friday**:
-
-- [x] Book the flights
-- [ ] Find somewhere near *Alfama*
-- [ ] Ask Ana about the `tram 28` trick
-
-&gt; [!NOTE]
-&gt; Pastéis de Belém closes at 11pm.
-
-| Day | Plan |
-|-----|------|
-| Sat | Castelo, then LX Factory |
-| Sun | Sintra by train |
-
-Edit this side. The other side keeps up.</textarea>
-        </div>
-        <div class="hinge" aria-hidden="true"><span></span><span></span></div>
-        <div class="pane pane--rendered" id="rendered" aria-live="polite"></div>
-      </div>
-      <figcaption>This is a live demo: type on the left.</figcaption>
-    </figure>
+    </section>
   </header>
 
   <main id="main">
@@ -155,7 +157,7 @@ Edit this side. The other side keeps up.</textarea>
         <div>
           <h3>Download</h3>
           <ol class="steps">
-            <li>Download <code>Diptych.zip</code> from the <a href="https://github.com/YOUR-GITHUB-USER/diptych/releases/latest">latest release</a> and unzip it.</li>
+            <li>Download <code>Diptych.zip</code> from the <a href="https://github.com/JaseMK/diptych/releases/latest">latest release</a> and unzip it.</li>
             <li>Move <strong>Diptych</strong> to your Applications folder.</li>
             <li>The app isn't notarised yet, so macOS will stop it the first time. Open <strong>System Settings ▸ Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong>. You only need to do this once.</li>
           </ol>
@@ -163,7 +165,7 @@ Edit this side. The other side keeps up.</textarea>
         <div>
           <h3>Build it yourself</h3>
           <p>You need the Swift 6 toolchain. Xcode isn't required; the Command Line Tools are enough.</p>
-<pre><code>git clone https://github.com/YOUR-GITHUB-USER/diptych.git
+<pre><code>git clone https://github.com/JaseMK/diptych.git
 cd diptych
 make install</code></pre>
           <p>This builds a release copy into <code>~/Applications</code>.</p>
@@ -179,11 +181,11 @@ make install</code></pre>
       <div class="support__inner">
         <h2 id="support-h">Diptych is free, and stays free.</h2>
         <p>There's no paid version and nothing to unlock. If it has become part of your day and you'd like to say thanks, you can buy me a coffee. It's entirely optional, and very much appreciated.</p>
-        <a class="coffee" href="https://buymeacoffee.com/YOUR-BMC-USER">
+        <a class="coffee" href="https://buymeacoffee.com/zxlowvv5zg">
           <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Zm12 1h1.5a2.5 2.5 0 0 1 0 5H16" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 3c0 1.2 1 1.2 1 2.4M12 3c0 1.2 1 1.2 1 2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           Buy me a coffee
         </a>
-        <p class="support__other">Not a coffee person? A bug report or a star on <a href="https://github.com/YOUR-GITHUB-USER/diptych">GitHub</a> helps too.</p>
+        <p class="support__other">Not a coffee person? A bug report or a star on <a href="https://github.com/JaseMK/diptych">GitHub</a> helps too.</p>
       </div>
     </section>
   </main>
@@ -191,13 +193,14 @@ make install</code></pre>
   <footer class="footer">
     <p><img src="assets/favicon.png" alt="" width="20" height="20"> Diptych 1.3</p>
     <ul>
-      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych">Source code</a></li>
-      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych/issues">Report a bug</a></li>
-      <li><a href="https://github.com/YOUR-GITHUB-USER/diptych/blob/main/CHANGELOG.md">What's new</a></li>
-      <li><a href="https://buymeacoffee.com/YOUR-BMC-USER">Buy me a coffee</a></li>
+      <li><a href="https://github.com/JaseMK/diptych">Source code</a></li>
+      <li><a href="https://github.com/JaseMK/diptych/issues">Report a bug</a></li>
+      <li><a href="https://github.com/JaseMK/diptych/blob/main/CHANGELOG.md">What's new</a></li>
+      <li><a href="https://buymeacoffee.com/zxlowvv5zg">Buy me a coffee</a></li>
     </ul>
   </footer>
 
-  <script src="demo.js"></script>
+  <script src="carousel.js"></script>
+
 </body>
 </html>
