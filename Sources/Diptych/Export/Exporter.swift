@@ -81,6 +81,7 @@ enum Exporter {
         } else {
             let off = OffscreenPreview(documentFolder: preview.documentURL?.deletingLastPathComponent(),
                                        size: NSSize(width: contentWidth, height: paper.height - info.topMargin - info.bottomMargin))
+            off.blocksRemoteContent = preview.remoteContent.isBlocking   // same as the window (PLAN.md §11.2)
             try await off.load(markdown: preview.currentMarkdown ?? "")
             offscreen = off
             target = off.webView

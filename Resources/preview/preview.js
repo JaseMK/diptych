@@ -2,7 +2,7 @@
  * Diptych preview renderer. Implements the PLAN.md section 3.2 API:
  *   window.Diptych.render(markdown) / scrollToLine(line) / renderForExport(markdown)
  *   plus find(query, opts) / findStep(direction) / clearFind() / selectedText() (PLAN.md 10.3)
- * and posts {type: "ready" | "rendered" | "scroll"} to window.webkit.messageHandlers.diptych.
+ * and posts {type: "ready" | "rendered" | "scroll" | "remote-content"} to window.webkit.messageHandlers.diptych.
  *
  * Structure:
  *   1. Pure, DOM-free helpers (createRenderer, rewriteUrl, line <-> offset mapping). These are
@@ -569,6 +569,58 @@
       if (url) out.push(desc ? rewriteUrl(url) + " " + desc : rewriteUrl(url));
     }
     return out.join(", ");
+  }
+
+  // --- Remote content (PLAN.md 11.2) -------------------------------------------------------------
+  // The app blocks http(s) loads with a content rule list; the page only counts what it references
+  // and, while blocked, shows images as their alt text.
+
+  /** http:, https: or protocol-relative (//host/...). */
+  function isRemoteUrl(url) {
+    return typeof url === "string" && /^\s*(?:https?:)?\/\//i.test(url);
+  }
+
+  /** The URLs of a srcset attribute, without their descriptors. */
+  function srcsetUrls(value) {
+    if (typeof value !== "string") return [];
+    const urls = [];
+    let i = 0;
+    const n = value.length;
+    while (i < n) {
+      while (i < n && (/\s/.test(value[i]) || value[i] === ",")) i++;
+      if (i >= n) break;
+      let j = i;
+      while (j < n && !/\s/.test(value[j])) j++;
+      let url = value.slice(i, j);
+      i = j;
+      if (url.endsWith(",")) url = url.replace(/,+$/, "");
+      else while (i < n && value[i] !== ",") i++;
+      if (url) urls.push(url);
+    }
+    return urls;
+  }
+
+  const REMOTE_ATTRS = { IMG: ["src", "srcset"], SOURCE: ["src", "srcset"], VIDEO: ["poster", "src"], AUDIO: ["src"] };
+  const REMOTE_SELECTOR = "img, source, video, audio";
+
+  /** The remote URLs an element loads by itself (img/source src and srcset, video poster/src, audio src). */
+  function remoteUrlsOf(el) {
+    const attrs = el && REMOTE_ATTRS[String(el.nodeName).toUpperCase()];
+    if (!attrs) return [];
+    const out = [];
+    for (const attr of attrs) {
+      const v = el.getAttribute(attr);
+      if (v == null) continue;
+      for (const u of attr === "srcset" ? srcsetUrls(v) : [v]) if (isRemoteUrl(u)) out.push(u);
+    }
+    return out;
+  }
+
+  /** Number of remote URLs referenced under `root` (anything with querySelectorAll). */
+  function countRemoteContent(root) {
+    let count = 0;
+    for (const el of root.querySelectorAll(REMOTE_SELECTOR)) count += remoteUrlsOf(el).length;
+    return count;
   }
 
   // --- Find in the preview -----------------------------------------------------------------------
@@ -1165,7 +1217,8 @@
   }
 
   const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
-    monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
+    monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine,
+    isRemoteUrl, srcsetUrls, remoteUrlsOf, countRemoteContent };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -1366,6 +1419,33 @@
         const r = rewriteUrl(v);
         if (r !== v) el.setAttribute(attr, r);
       }
+    }
+  }
+
+  // --- Remote content blocking (PLAN.md 11.2) ----------------------------------------------------
+  // The app sets data-remote-blocked on <html> while its content rule list is installed. Each blocked
+  // image gets a placeholder before it that preview.css shows as the alt text in a dashed box (the
+  // text is generated content, so find, selection and copy never see it) while the image is hidden.
+  let remoteCount = 0;
+  const remoteBlocked = () => document.documentElement.hasAttribute("data-remote-blocked");
+
+  function markBlockedImages(root) {
+    for (const img of root.querySelectorAll("img")) {
+      const parent = img.parentNode;
+      const picture = parent && parent.nodeName === "PICTURE" ? parent : null;
+      const remote = remoteUrlsOf(img).length > 0
+        || (picture && Array.from(picture.querySelectorAll("source")).some((s) => remoteUrlsOf(s).length > 0));
+      if (!remote) continue;
+      const alt = img.getAttribute("alt") || "";
+      const box = document.createElement("span");
+      box.className = "dt-remote-image";
+      box.setAttribute("data-alt", alt);
+      box.setAttribute("role", "img");
+      box.setAttribute("aria-label", alt || "Blocked remote image");
+      box.title = "Remote image blocked";
+      const anchor = picture || img;
+      anchor.parentNode.insertBefore(box, anchor);
+      img.setAttribute("data-dt-remote", "");
     }
   }
 
@@ -1920,6 +2000,8 @@
             node = tpl.content;
           }
           rewriteDom(node);
+          remoteCount = countRemoteContent(node);
+          if (remoteCount > 0 && remoteBlocked()) markBlockedImages(node);
           processMermaid(node); // cached diagrams are filled in now; the rest finish asynchronously
           // A selection inside the old content collapses onto #content when it is replaced; that is not the
           // user's doing, so drop it instead of letting its selectionchange be reported as a click.
@@ -1945,8 +2027,22 @@
         lastMarkdown = null;
         console.error("Diptych.render failed", e);
         try { showError("Could not render this document.", e); } catch (e2) { /* nothing more to do */ }
+        remoteCount = 0;
       }
+      post({ type: "remote-content", count: remoteCount });
       post({ type: "rendered" });
+    },
+
+    /**
+     * Remote content blocking (PLAN.md 11.2). The app's content rule list does the blocking; this only
+     * marks the page so blocked images show their alt text. Takes effect at the next render, which
+     * rebuilds the content so images are requested again.
+     */
+    setRemoteContentBlocked(blocked) {
+      const root = document.documentElement;
+      if (!!blocked === root.hasAttribute("data-remote-blocked")) return;
+      if (blocked) root.setAttribute("data-remote-blocked", ""); else root.removeAttribute("data-remote-blocked");
+      lastMarkdown = null;
     },
 
     /** Reading settings: {font, width, theme}. Attributes on <html> that preview.css keys off. */

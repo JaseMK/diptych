@@ -14,6 +14,8 @@ final class WindowModel: ObservableObject {
     private let fileWatcher = FileWatcher()
 
     @Published var viewMode: ViewMode = .split
+    /// The preview blocked remote content (enables View ▸ Load Remote Content; PLAN.md §11.2).
+    @Published private(set) var hasBlockedRemoteContent = false
     /// Outline sidebar shown (`.all`) or collapsed (`.detailOnly`).
     @Published var columnVisibility: NavigationSplitViewVisibility =
         (UserDefaults.standard.object(forKey: Preferences.showOutline) as? Bool ?? Preferences.showOutlineDefault) ? .all : .detailOnly
@@ -60,7 +62,11 @@ final class WindowModel: ObservableObject {
             self.preview.setReadingSettings(self.readingSettings)
         }
         fileWatcher.onChange = { [weak self] in self?.externalFileChanged() }
+        preview.remoteContent.onChange = { [weak self] blocked in self?.hasBlockedRemoteContent = blocked }
     }
+
+    /// View ▸ Load Remote Content: this window only, until it closes.
+    func loadRemoteContent() { preview.remoteContent.loadRemoteContent() }
 
     isolated deinit { findMirrorTimer?.invalidate() }
 

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.autoPair) private var autoPair = Preferences.autoPairDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
     @AppStorage(Preferences.openInTabs) private var openInTabs = Preferences.openInTabsDefault
+    @AppStorage(Preferences.remoteContent) private var remoteContent = Preferences.remoteContentDefault
 
     private var reading: Binding<ReadingSettings> {
         Binding(get: { Preferences.decodeReadingSettings(readingJSON) },
@@ -41,6 +42,17 @@ struct SettingsView: View {
                 Text("Open documents in tabs")
                 Text("When off, follows System Settings ▸ Desktop & Dock ▸ Prefer tabs when opening documents.")
             }
+            // Remote content blocking (PLAN.md §11.2).
+            Picker(selection: Binding(get: { RemoteContentSetting(stored: remoteContent).rawValue },
+                                      set: { remoteContent = $0 })) {
+                Text("Always").tag(RemoteContentSetting.always.rawValue)
+                Text("Not in downloaded files").tag(RemoteContentSetting.notInDownloaded.rawValue)
+                Text("Never").tag(RemoteContentSetting.never.rawValue)
+            } label: {
+                Text("Load remote content:")
+                Text("Images from the internet. Downloaded files are those saved by a browser, Mail, AirDrop or Messages.")
+            }
+            .pickerStyle(.menu)
 
             Section("Preview") {
                 Picker("Font:", selection: reading.font) {
