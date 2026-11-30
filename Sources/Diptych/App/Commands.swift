@@ -75,6 +75,12 @@ struct DiptychCommands: Commands {
                 .keyboardShortcut("]", modifiers: [.command, .shift])
         }
 
+        // Help ▸ project page and the bundled libraries' licences (Acknowledgements.swift)
+        CommandGroup(after: .help) {
+            Button("Diptych on GitHub") { Acknowledgements.openProjectPage() }
+            Button("Acknowledgements") { Acknowledgements.show() }
+        }
+
         // Edit ▸ Copy as Rich Text
         CommandGroup(after: .pasteboard) {
             Button("Copy as Rich Text") { model?.copyAsRichText() }

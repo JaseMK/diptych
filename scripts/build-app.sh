@@ -68,6 +68,9 @@ for f in LICENSE THIRD-PARTY-NOTICES.md; do
   [[ -f "$f" ]] || die "$f is missing"
   cp "$f" "$APP/Contents/Resources/$f"
 done
+# Credits.html is shown by the standard About panel.
+[[ -f App/Credits.html ]] || die "App/Credits.html is missing"
+cp App/Credits.html "$APP/Contents/Resources/Credits.html"
 if [[ -f App/AppIcon.icns ]]; then
   cp App/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 else
