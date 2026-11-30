@@ -63,6 +63,11 @@ else
 fi
 rm -rf "$STAGE"
 cp -R Resources/preview "$APP/Contents/Resources/preview"
+# Diptych's own licence and the bundled libraries' licences travel with the app, as their terms require.
+for f in LICENSE THIRD-PARTY-NOTICES.md; do
+  [[ -f "$f" ]] || die "$f is missing"
+  cp "$f" "$APP/Contents/Resources/$f"
+done
 if [[ -f App/AppIcon.icns ]]; then
   cp App/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 else

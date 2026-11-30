@@ -114,3 +114,9 @@ PLAN.md              Design and development plan
 
 Files are read as UTF-8 (a BOM is stripped), falling back to system detection and then Windows-1252.
 They are saved as UTF-8 with the original line endings (LF, CRLF or CR) kept.
+
+## Licence
+
+Diptych is released under the [MIT licence](LICENSE). The libraries bundled in its preview (markdown-it and
+its plugins, KaTeX, Mermaid, highlight.js, github-markdown-css and DOMPurify) have their own licences, listed
+in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Both files are copied into the app when it is built.
