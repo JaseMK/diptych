@@ -48,6 +48,8 @@ struct DiptychCommands: Commands {
                 .disabled(model == nil)
             Divider()
             Toggle("Sync Scrolling", isOn: $syncScrolling)
+            Button("Load Remote Content") { model?.loadRemoteContent() }   // PLAN.md §11.2
+                .disabled(!(model?.hasBlockedRemoteContent ?? false))
             Divider()
             Button(showOutline ? "Hide Outline" : "Show Outline") { showOutline.toggle() }
                 .keyboardShortcut("s", modifiers: [.control, .command])

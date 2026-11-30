@@ -869,6 +869,12 @@ opened. 1.4 lets the user block that.
   original URLs (it is the user's own file to open elsewhere).
 - **Pure logic in DiptychCore** (`Preview/RemoteContentPolicy.swift`): the setting enum, the
   should-block decision (setting × quarantined × allowed-for-this-window), and the rule-list JSON. Tested.
+- *Notes from building it (workstream R):* untitled documents are never blocked under "Not in downloaded
+  files" (they cannot have been downloaded), but **are** blocked under "Never", since that setting promises
+  no remote loads at all. Until a window knows its file, it blocks unless the setting is Always; the
+  decision is settled before the first render. Blocked images are hidden and a placeholder `<span>` before
+  each shows the alt text as CSS generated content (WebKit draws its own border around a failed image's
+  alt text, which cannot be styled away); generated text stays out of find, selection and copy.
 
 ### 11.3 File ownership and merging
 

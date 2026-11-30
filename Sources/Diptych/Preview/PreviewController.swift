@@ -16,6 +16,8 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     var view: NSView { container }
     /// Find in the preview: the find bar in Preview-only mode, and the mirror of the editor's search in Split.
     private(set) lazy var finder = PreviewFinder(preview: self)
+    /// Remote content blocking (PreviewController+RemoteContent.swift, PLAN.md §11.2).
+    private(set) lazy var remoteContent = RemoteContentBlocker(preview: self)
 
     /// File URL of the open document (nil when untitled).
     private(set) var documentURL: URL?
@@ -76,7 +78,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         webView.isInspectable = true
         #endif
         Self.setDrawsBackground(false, on: webView)   // no white flash in dark mode before the first render
-        webView.load(URLRequest(url: SchemeURL.indexURL))
+        remoteContent.loadPage()   // loads index.html once the remote content rule list is in place
     }
 
     isolated deinit {
@@ -91,6 +93,7 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     /// relative images and links; re-renders if it changed so images that failed to load are retried.
     func setDocumentURL(_ url: URL?) {
         documentURL = url
+        remoteContent.documentURLDidChange(url)   // a new file may or may not be a downloaded one
         let folder = url?.deletingLastPathComponent()
         guard folder?.standardizedFileURL.path != schemeHandler.documentFolder?.standardizedFileURL.path else { return }
         schemeHandler.documentFolder = folder
@@ -223,11 +226,17 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
             if hasFocus, let selection = SourceSelection(message: dict) { onSelectionReport?(selection) }
             return
         }
+        // Remote content the page found after a render (PLAN.md §11.2).
+        if let count = RemoteContentPolicy.remoteCount(fromMessage: body) {
+            remoteContent.pageDidReport(count: count)
+            return
+        }
         guard let message = PreviewMessage(body: body) else { return }
         switch message {
         case .ready:
             isReady = true
             applyReadingSettings()
+            remoteContent.pageDidBecomeReady()   // before the render below
             if let markdown = currentMarkdown { dispatchRender(markdown) }
             finder.pageDidBecomeReady()   // after the render: a restarted page loses its highlights
             let waiters = readyWaiters

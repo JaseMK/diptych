@@ -36,6 +36,8 @@ final class OffscreenPreview: NSObject {
     private let schemeHandler = DiptychSchemeHandler()
     private var isReady = false
     private var hasRendered = false
+    /// Block remote content like the window this copy prints for (PLAN.md §11.2). Set before `load`.
+    var blocksRemoteContent = false
 
     /// - Parameters:
     ///   - documentFolder: folder used to resolve relative images and links.
@@ -73,8 +75,12 @@ final class OffscreenPreview: NSObject {
     /// Loads the preview page, renders `markdown`, and waits until images have loaded.
     func load(markdown: String, timeout: Duration = .seconds(15)) async throws {
         window.orderFront(nil)
+        if blocksRemoteContent, let list = await RemoteContentRuleList.list() {
+            webView.configuration.userContentController.add(list)   // before the page loads
+        }
         webView.load(URLRequest(url: SchemeURL.indexURL))
         try await wait(timeout: timeout, what: "loading") { self.isReady }
+        if blocksRemoteContent { _ = try? await webView.evaluateJavaScript("Diptych.setRemoteContentBlocked(true)") }
         _ = try? await webView.evaluateJavaScript("Diptych.render(\(JSLiteral.string(markdown)))")
         try await wait(timeout: timeout, what: "rendering") { self.hasRendered }
 

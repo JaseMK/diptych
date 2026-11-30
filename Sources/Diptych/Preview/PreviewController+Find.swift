@@ -34,20 +34,25 @@ struct FindStatus: Equatable {
     }
 }
 
-/// Holds the web view and, when shown, the find bar above it. The web view fills everything below the
-/// bar; with the bar hidden it fills the view (and keeps its automatic toolbar inset).
+/// Holds the web view and, when shown, the find bar and the remote content bar above it (find bar
+/// first, remote content bar under it; PLAN.md §11.2). The web view fills everything below the bars;
+/// with both hidden it fills the view (and keeps its automatic toolbar inset).
 @MainActor
 final class PreviewContainerView: NSView {
     let webView: WKWebView
     let findBar = PreviewFindBar()
+    let remoteBar = RemoteContentBar()
     private(set) var isFindBarVisible = false
+    private(set) var isRemoteBarVisible = false
 
     init(webView: WKWebView) {
         self.webView = webView
         super.init(frame: .zero)
         addSubview(webView)
         addSubview(findBar)
+        addSubview(remoteBar)
         findBar.isHidden = true
+        remoteBar.isHidden = true
     }
 
     @available(*, unavailable)
@@ -61,6 +66,14 @@ final class PreviewContainerView: NSView {
         layoutSubtreeIfNeeded()
     }
 
+    func setRemoteBarVisible(_ visible: Bool) {
+        guard visible != isRemoteBarVisible else { return }
+        isRemoteBarVisible = visible
+        remoteBar.isHidden = !visible
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsLayout = true
@@ -68,15 +81,23 @@ final class PreviewContainerView: NSView {
 
     override func layout() {
         super.layout()
-        guard isFindBarVisible else {
+        guard isFindBarVisible || isRemoteBarVisible else {
             webView.frame = bounds
             return
         }
         // Below the toolbar (the safe area), which this view extends under.
-        let top = min(safeAreaRect.maxY, bounds.maxY)
-        let barHeight = PreviewFindBar.height
-        findBar.frame = NSRect(x: 0, y: top - barHeight, width: bounds.width, height: barHeight)
-        webView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, top - barHeight))
+        var top = min(safeAreaRect.maxY, bounds.maxY)
+        if isFindBarVisible {
+            let barHeight = PreviewFindBar.height
+            findBar.frame = NSRect(x: 0, y: top - barHeight, width: bounds.width, height: barHeight)
+            top -= barHeight
+        }
+        if isRemoteBarVisible {
+            let barHeight = RemoteContentBar.height
+            remoteBar.frame = NSRect(x: 0, y: top - barHeight, width: bounds.width, height: barHeight)
+            top -= barHeight
+        }
+        webView.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, top))
     }
 }
 

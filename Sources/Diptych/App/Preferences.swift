@@ -14,6 +14,7 @@ enum Preferences {
     static let readingSettings = "readingSettings"      // JSON-encoded ReadingSettings
     static let openInTabs = "openInTabs"                // Bool: new document windows join the frontmost as tabs
     static let showTabBar = "showTabBar"                // Bool: tab bar shown on a window with one tab
+    static let remoteContent = "remoteContent"          // RemoteContentSetting.rawValue (PLAN.md §11.2)
 
     static let defaultViewModeDefault = ViewMode.split.rawValue
     static let fontSizeDefault: Double = 14
@@ -28,6 +29,7 @@ enum Preferences {
     static let readingSettingsDefault = encodeReadingSettings(.default)
     static let openInTabsDefault = true
     static let showTabBarDefault = true
+    static let remoteContentDefault = RemoteContentSetting.default.rawValue
 
     /// Decodes the stored JSON; anything unreadable falls back to the defaults.
     static func decodeReadingSettings(_ json: String) -> ReadingSettings {
