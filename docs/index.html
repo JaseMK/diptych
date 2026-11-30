@@ -159,7 +159,7 @@
           <ol class="steps">
             <li>Download <code>Diptych.zip</code> from the <a href="https://github.com/JaseMK/diptych/releases/latest">latest release</a> and unzip it.</li>
             <li>Move <strong>Diptych</strong> to your Applications folder.</li>
-            <li>The app isn't notarised yet, so macOS will stop it the first time. Open <strong>System Settings ▸ Privacy &amp; Security</strong>, scroll down and click <strong>Open Anyway</strong>. You only need to do this once.</li>
+            <li>Open Diptych. The first time, macOS blocks it: see <a href="#first-open">Opening Diptych for the first time</a> below.</li>
           </ol>
         </div>
         <div>
@@ -174,6 +174,19 @@ make install</code></pre>
           <h3>Make it the default</h3>
           <p>Select any <code>.md</code> file in Finder, press <kbd>⌘I</kbd>, choose Diptych under <strong>Open with</strong>, then click <strong>Change All…</strong></p>
         </div>
+      </div>
+
+      <div class="first-open" id="first-open">
+        <h3>Opening Diptych for the first time</h3>
+        <p>Diptych isn't notarised by Apple yet (that needs a paid developer account), so the first time you open it macOS shows <strong>“Diptych” Not Opened</strong> and says it couldn't check the app for malware. Diptych is open source, so you can <a href="https://github.com/JaseMK/diptych">read the code</a> or build it yourself. To allow it:</p>
+        <ol class="steps">
+          <li>In that message, click <strong>Done</strong>. Don't click <strong>Move to Bin</strong> (or <strong>Move to Trash</strong>), which deletes the app.</li>
+          <li>Open <strong>System Settings</strong>, choose <strong>Privacy &amp; Security</strong> in the sidebar, and scroll down to the <strong>Security</strong> section. You'll see <strong>“Diptych” was blocked to protect your Mac.</strong></li>
+          <li>Click <strong>Open Anyway</strong> and confirm with your password or Touch ID.</li>
+          <li>If macOS asks once more, click <strong>Open Anyway</strong> again. Diptych opens, and from then on it opens normally, including when you double-click a <code>.md</code> file.</li>
+        </ol>
+        <p><strong>No Open Anyway button?</strong> It only appears for about an hour after macOS blocks the app. Try to open Diptych again, then go back to Privacy &amp; Security. Control-clicking the app and choosing Open, which older guides suggest, no longer skips this check on recent versions of macOS.</p>
+        <p><strong>Updating:</strong> macOS asks again for each new version. Quit Diptych, drag the new copy into Applications, choose <strong>Replace</strong>, then follow the steps above once more.</p>
       </div>
     </section>
 

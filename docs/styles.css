@@ -228,6 +228,20 @@ kbd {
 }
 .install pre code { background: none; padding: 0; font-size: 0.85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* The Gatekeeper walkthrough under the three install columns */
+.first-open {
+  max-width: 760px;
+  margin-top: clamp(32px, 4vw, 48px);
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.first-open p { margin: 0 0 14px; color: var(--muted); }
+.first-open p:last-child { margin-bottom: 0; }
+.first-open strong { color: var(--ink); }
+.first-open .steps { margin: 4px 0 18px; }
+
 /* ---------- Support ---------- */
 
 .support { padding: clamp(72px, 10vw, 128px) var(--gutter); }
