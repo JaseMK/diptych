@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2 (2026-11-30)
+
+- **Help ▸ Diptych Help** (⌘?) now opens the Diptych website instead of saying that no help is available.
+- The Help menu also has **Keyboard Shortcuts**, which opens the list of shortcuts on the website, and
+  **Report a Problem…**, which opens the project's issue tracker on GitHub.
+
 ## 1.3.1 (2026-11-30)
 
 - Diptych is now released under the MIT licence. The licence, and the licences of the libraries bundled in
