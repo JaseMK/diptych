@@ -306,3 +306,24 @@ body {
   ::highlight(dt-mirror) { background-color: transparent; }
   #dt-mirror-caret { display: none; }
 }
+
+/* Remote content blocking (PLAN.md 11.2). While the app blocks http(s) loads, each remote image is
+   hidden and the placeholder preview.js puts before it shows the alt text in a light dashed box. The
+   text is generated content, so find, selection and copy never see it. */
+.dt-remote-image { display: none; }
+html[data-remote-blocked] .markdown-body img[data-dt-remote] { display: none; }
+html[data-remote-blocked] .markdown-body .dt-remote-image {
+  display: inline-block;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 10px;
+  border: 1px dashed var(--color-border-default, #d0d7de);
+  border-radius: 6px;
+  color: var(--color-fg-muted, #59636e);
+  font-size: 0.875em;
+  line-height: 1.6;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+}
+html[data-remote-blocked] .markdown-body .dt-remote-image::before { content: attr(data-alt); }
+html[data-remote-blocked] .markdown-body .dt-remote-image[data-alt=""]::before { content: "Remote image"; }
