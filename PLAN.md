@@ -806,3 +806,83 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
 3. Writing comfort (10.4), with inline rendering last.
 4. Quick Look and the `diptych` command (10.1), after the Xcode decision.
 5. Trust and polish (10.5), with notarisation when the app is ready for other people.
+
+## 11. Version 1.4: custom styles and remote content blocking
+
+Recorded 2026-11-30. Two features from §10.5, built in parallel on two branches off `release-1.4` and merged
+there. Workstream T is styles, workstream R is remote content.
+
+### 11.1 Styles (workstream T)
+
+A **style** is a CSS file that changes how the preview looks: typography, spacing, headings, and optionally
+colours. It sits on top of the existing colour **theme** (Automatic, Light, Dark, Sepia), which is unchanged.
+
+- **Settings ▸ Preview** gets a **Style:** picker above Font: GitHub (today's look, the default), Academic,
+  Book, then a divider and the user's styles by name (file name without `.css`), then "Open Styles Folder…".
+  The existing "Theme:" picker is relabelled **Colours:**.
+- **Built-in styles** live in `Resources/preview/styles/` (`academic.css`, `book.css`). GitHub has no file.
+  Every built-in rule is scoped by `html[data-style="<id>"]`, so loading all of them at once is harmless.
+  They use the `--color-*` variables from `gh-markdown.css`, so they work with every colour theme.
+- **User styles** are `*.css` files in `~/Library/Application Support/Diptych/Styles/`. The folder is made on
+  first "Open Styles Folder…". User styles are not scoped: the chosen one is loaded last, after all built-in
+  CSS. Fonts and images next to the CSS file load through relative `url()`s.
+- **Serving:** a new scheme host `diptych://style/<path>` maps into the Styles folder (same safety rules as
+  `app`: no `..`, must stay inside the folder). The CSP in `index.html` allows `diptych://style` in
+  `style-src`; fonts and images are already allowed by `default-src diptych:`.
+- **Stored as** `ReadingSettings.style: String`: `"github"`, `"academic"`, `"book"` or `"user:<file name>"`.
+  Decoding is tolerant: a missing key means `"github"`, and a user style whose file has gone falls back to
+  GitHub in the page (the setting is kept, so the style returns if the file does).
+- **Font picker:** a new first option **Style default** (`Font.auto`, the new default) adds no font rule, so the
+  style's font shows. System, Serif and Monospaced still override any style. Width is unaffected by styles
+  unless a user style sets `--dt-content-width` itself.
+- **Page side:** `Diptych.setReadingSettings` also sets `data-style` on `<html>`, and for `user:` styles adds or
+  replaces a `<link id="dt-user-style">` at the end of `<head>` (with a `?v=<n>` cache-buster on reload).
+- **Live reload:** the app watches the Styles folder. Adding, removing or renaming a file updates the picker;
+  saving the chosen file reloads it in every open preview without re-rendering the document.
+- **Export and print use the style** (unlike font, width and colours, which stay screen-only): exported HTML
+  gets `data-style` on `<html>`, the built-in style CSS, and the user style's CSS inlined last; PDF and print
+  apply the style in the off-screen preview. Relative `url()`s in an inlined user style are left as they are
+  (documented limit: fonts beside a user style are not embedded in exported HTML).
+- **Pure logic in DiptychCore** (`Preview/StyleCatalog.swift`): style id parsing and encoding, listing a folder
+  into sorted display names, and the `style` host resolution. Tested with Swift Testing.
+
+### 11.2 Remote content blocking (workstream R)
+
+Opening a Markdown file loads any `http(s)` images it references, which tells their server the file was
+opened. 1.4 lets the user block that.
+
+- **Setting** (Settings, general section) **Load remote content:** Always / Not in downloaded files (default) /
+  Never. Stored as a string under `remoteContent`. "Downloaded" means the file has the
+  `com.apple.quarantine` extended attribute (browsers, Mail, AirDrop and Messages set it; `git clone` does not).
+- **Mechanism:** a compiled `WKContentRuleList` that blocks every `http:` and `https:` sub-resource (images,
+  style sheets, fonts, media, fetches), never the top-level document. Link clicks are untouched: they already
+  go through the navigation policy. The rule list is compiled once per launch and must be installed before
+  `index.html` loads, so nothing leaks before it is in place.
+- **Per document:** when content was blocked, a bar at the top of the preview says "Remote images in this
+  document are blocked." with a **Load Remote Content** button, like Mail. View ▸ Load Remote Content does the
+  same. The choice lasts while the window is open and is not remembered. Loading removes the rule list and
+  re-renders.
+- **Page side:** after each render, `preview.js` counts remote URLs in `img[src]`, `img[srcset]`,
+  `source[srcset|src]`, `video[poster|src]` and `audio[src]` and posts `{type: "remote-content", count}`.
+  Blocked images show their alt text in a light dashed box rather than a broken-image icon.
+- **Export:** PDF and print use the same blocking as the window they come from. Exported HTML keeps the
+  original URLs (it is the user's own file to open elsewhere).
+- **Pure logic in DiptychCore** (`Preview/RemoteContentPolicy.swift`): the setting enum, the
+  should-block decision (setting × quarantined × allowed-for-this-window), and the rule-list JSON. Tested.
+
+### 11.3 File ownership and merging
+
+Both branches start from `release-1.4`. New files are owned by one workstream. A few shared files take small,
+additive edits from both, and the lead merges them:
+
+| Path | Owner |
+|---|---|
+| `DiptychCore/Preview/StyleCatalog.swift`, `SchemeURL.swift`, `Contracts.swift` (ReadingSettings) | T |
+| `Resources/preview/styles/`, `index.html` (CSP) | T |
+| `Sources/Diptych/Preview/PreviewController+Styles.swift`, `StyleLibrary.swift` (folder watcher) | T |
+| `Export/ExportStyles.swift`, `DiptychCore/Export/ExportDocument.swift` | T |
+| `DiptychCore/Preview/RemoteContentPolicy.swift` | R |
+| `Sources/Diptych/Preview/PreviewController+RemoteContent.swift`, `RemoteContentBar.swift` | R |
+| `PreviewController+Find.swift` (container layout for the bar) | R |
+| Shared, additive only: `Preferences.swift`, `SettingsView.swift`, `PreviewController.swift`, `OffscreenPreview.swift`, `Exporter.swift`, `WindowModel.swift`, `Commands.swift`, `preview.js`, `preview.css` | T and R |
+| `PLAN.md`, `CHANGELOG.md`, `README.md`, `docs/`, version number | lead |
