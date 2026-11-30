@@ -875,6 +875,8 @@ opened. 1.4 lets the user block that.
   decision is settled before the first render. Blocked images are hidden and a placeholder `<span>` before
   each shows the alt text as CSS generated content (WebKit draws its own border around a failed image's
   alt text, which cannot be styled away); generated text stays out of find, selection and copy.
+  Protocol-relative URLs (`//host/x`) are not counted: under `<base href="diptych://doc/">` they resolve to
+  `diptych://` and never reach the network.
 
 ### 11.3 File ownership and merging
 

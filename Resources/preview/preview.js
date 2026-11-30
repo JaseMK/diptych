@@ -575,9 +575,10 @@
   // The app blocks http(s) loads with a content rule list; the page only counts what it references
   // and, while blocked, shows images as their alt text.
 
-  /** http:, https: or protocol-relative (//host/...). */
+  /** http: or https:. Protocol-relative URLs (//host/...) are not counted: under <base href="diptych://doc/">
+   *  they resolve to diptych:// and never reach the network, so there is nothing to block or load. */
   function isRemoteUrl(url) {
-    return typeof url === "string" && /^\s*(?:https?:)?\/\//i.test(url);
+    return typeof url === "string" && /^\s*https?:\/\//i.test(url);
   }
 
   /** The URLs of a srcset attribute, without their descriptors. */

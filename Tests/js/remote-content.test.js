@@ -65,11 +65,11 @@ function fakeRoot(html) {
   };
 }
 
-test("remote URLs: http, https and protocol-relative, any case, leading spaces", () => {
-  for (const u of ["http://a.example/x.png", "https://a.example/x.png", "HTTPS://A.EXAMPLE/X.PNG", "//cdn.example/x.png", "  https://a.example/"]) {
+test("remote URLs: http and https, any case, leading spaces; not protocol-relative", () => {
+  for (const u of ["http://a.example/x.png", "https://a.example/x.png", "HTTPS://A.EXAMPLE/X.PNG", "  https://a.example/"]) {
     assert.equal(core.isRemoteUrl(u), true, u);
   }
-  for (const u of ["diptych://doc/x.png", "diptych://file/Users/me/x.png", "images/x.png", "/abs/x.png", "data:image/png;base64,AAAA", "file:///x.png", "#top", "", null, undefined]) {
+  for (const u of ["//cdn.example/x.png", "diptych://doc/x.png", "diptych://file/Users/me/x.png", "images/x.png", "/abs/x.png", "data:image/png;base64,AAAA", "file:///x.png", "#top", "", null, undefined]) {
     assert.equal(core.isRemoteUrl(u), false, String(u));
   }
 });
@@ -88,7 +88,7 @@ test("srcset URLs without descriptors", () => {
 test("remote URLs of each element kind and attribute", () => {
   assert.deepEqual(plain(core.remoteUrlsOf(el("IMG", { src: "https://a.example/a.png" }))), ["https://a.example/a.png"]);
   assert.deepEqual(plain(core.remoteUrlsOf(el("IMG", { src: "diptych://doc/a.png", srcset: "https://a.example/a2.png 2x, local.png 3x" }))), ["https://a.example/a2.png"]);
-  assert.deepEqual(plain(core.remoteUrlsOf(el("SOURCE", { srcset: "//cdn.example/s.webp", src: "http://a.example/s.mp4" }))), ["http://a.example/s.mp4", "//cdn.example/s.webp"]);
+  assert.deepEqual(plain(core.remoteUrlsOf(el("SOURCE", { srcset: "//cdn.example/s.webp", src: "http://a.example/s.mp4" }))), ["http://a.example/s.mp4"]);
   assert.deepEqual(plain(core.remoteUrlsOf(el("VIDEO", { poster: "https://a.example/p.jpg", src: "https://a.example/v.mp4" }))), ["https://a.example/p.jpg", "https://a.example/v.mp4"]);
   assert.deepEqual(plain(core.remoteUrlsOf(el("AUDIO", { src: "https://a.example/a.mp3" }))), ["https://a.example/a.mp3"]);
   // Only the listed attributes count: audio has no poster, links are not loaded.
@@ -117,7 +117,7 @@ test("countRemoteContent on rendered Markdown", () => {
   // http(s) URLs are left as they are by the renderer (only local ones are rewritten to diptych:).
   assert.match(html, /src="https:\/\/example\.com\/logo\.png"/);
   assert.match(html, /src="diptych:\/\/doc\/images\/local\.png"/);
-  assert.equal(core.countRemoteContent(fakeRoot(html)), 4);
+  assert.equal(core.countRemoteContent(fakeRoot(html)), 3);   // logo, raw src, raw srcset
 });
 
 test("a document without remote content counts zero", () => {
