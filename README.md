@@ -58,16 +58,6 @@ make clean
 `scripts/install.sh --system` installs to `/Applications` instead. The app is signed ad hoc, so other
 Macs will show a Gatekeeper warning on first open.
 
-## Making a release
-
-1. Add the release to `CHANGELOG.md` and update the version on the website (`docs/index.html`).
-2. Commit, then tag the commit: `git tag -a v1.2.0 -m "Diptych 1.2.0"`. The app's version comes from this tag.
-3. Run `make dist`. It refuses to run unless the commit is tagged and the working tree is clean, and it
-   writes `build/Diptych.zip` and `build/Diptych.zip.sha256`.
-4. Push the tag and create a GitHub release for it, with the changelog entry as its notes and
-   `Diptych.zip` attached. Keep the file name `Diptych.zip`: the website links to
-   `releases/latest/download/Diptych.zip`.
-
 ## Make Diptych the default for `.md` files
 
 In Finder, select any `.md` file, choose File ▸ Get Info (⌘I), open "Open with", pick Diptych, and
