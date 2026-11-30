@@ -8,7 +8,13 @@ import AppKit
 /// system shows as locked.
 @MainActor
 enum Acknowledgements {
-    static let projectURL = URL(string: "https://github.com/JaseMK/diptych")!
+    /// Pages the Help menu opens in the default browser.
+    enum Page: String {
+        case website = "https://jasemk.github.io/diptych/"
+        case shortcuts = "https://jasemk.github.io/diptych/#shortcuts"
+        case issues = "https://github.com/JaseMK/diptych/issues"
+        case project = "https://github.com/JaseMK/diptych"
+    }
 
     static func show() {
         guard let source = Bundle.main.url(forResource: "THIRD-PARTY-NOTICES", withExtension: "md") else {
@@ -44,7 +50,8 @@ enum Acknowledgements {
         }
     }
 
-    static func openProjectPage() {
-        NSWorkspace.shared.open(projectURL)
+    static func open(_ page: Page) {
+        guard let url = URL(string: page.rawValue) else { return }
+        NSWorkspace.shared.open(url)
     }
 }

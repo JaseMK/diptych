@@ -75,9 +75,16 @@ struct DiptychCommands: Commands {
                 .keyboardShortcut("]", modifiers: [.command, .shift])
         }
 
-        // Help ▸ project page and the bundled libraries' licences (Acknowledgements.swift)
-        CommandGroup(after: .help) {
-            Button("Diptych on GitHub") { Acknowledgements.openProjectPage() }
+        // Help menu. Replaces the standard "Diptych Help" item, which only says no help is available
+        // (the app has no Help Book). The pages it opens are in Acknowledgements.swift.
+        CommandGroup(replacing: .help) {
+            Button("Diptych Help") { Acknowledgements.open(.website) }
+                .keyboardShortcut("?", modifiers: .command)
+            Button("Keyboard Shortcuts") { Acknowledgements.open(.shortcuts) }
+            Divider()
+            Button("Report a Problem…") { Acknowledgements.open(.issues) }
+            Button("Diptych on GitHub") { Acknowledgements.open(.project) }
+            Divider()
             Button("Acknowledgements") { Acknowledgements.show() }
         }
 
