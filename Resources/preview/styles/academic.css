@@ -1,0 +1,167 @@
+/* Academic: the look of a LaTeX article. A classical serif set justified and hyphenated, numbered
+   sections, indented paragraphs with no space between them, booktabs-style tables and quiet inline code.
+
+   Built-in style (PLAN.md 11.1). Every rule is scoped by html[data-style="academic"], so this sheet is
+   inert unless the style is chosen, and colours come only from the --color-* variables, so it works with
+   every colour theme (light, dark, sepia) and in print. Body text sets only the font of .markdown-body:
+   headings and the rest inherit it, so the Font setting (System, Serif, Monospaced) still overrides it. */
+
+html[data-style="academic"] .markdown-body {
+  font-family: "Latin Modern Roman", "CMU Serif", "Computer Modern Serif", Palatino, "Palatino Linotype",
+    "Book Antiqua", "Iowan Old Style", Georgia, serif;
+  font-size: 17px;
+  line-height: 1.5;
+  font-kerning: normal;
+  font-variant-ligatures: common-ligatures;
+  font-variant-numeric: oldstyle-nums;
+  counter-reset: dt-academic-section dt-academic-subsection dt-academic-subsubsection;
+}
+
+/* Paragraphs: justified and hyphenated; a run of paragraphs is set like LaTeX, with no space between
+   them and the second and later ones indented. Only top-level paragraphs: lists, quotes and table cells
+   keep their own spacing. */
+html[data-style="academic"] .markdown-body > p,
+html[data-style="academic"] .markdown-body li,
+html[data-style="academic"] .markdown-body .footnotes {
+  text-align: justify;
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+html[data-style="academic"] .markdown-body > p:has(+ p) { margin-bottom: 0; }
+html[data-style="academic"] .markdown-body > p + p:not(:has(> img:only-child)) { text-indent: 1.5em; }
+
+/* The first heading is the title: centred, large, regular weight. Later level-1 headings stay centred. */
+html[data-style="academic"] .markdown-body h1 {
+  margin: 1.2em 0 1em;
+  padding: 0;
+  border: 0;
+  font-size: 1.85em;
+  font-weight: 400;
+  line-height: 1.2;
+  text-align: center;
+  letter-spacing: 0.005em;
+}
+
+/* Sections, subsections and subsubsections: bold, numbered 1, 1.1 and 1.1.1. */
+html[data-style="academic"] .markdown-body :is(h2, h3, h4, h5, h6) {
+  padding: 0;
+  border: 0;
+  font-weight: 700;
+  line-height: 1.25;
+  color: inherit;
+}
+html[data-style="academic"] .markdown-body h2 {
+  margin: 1.8em 0 0.7em;
+  font-size: 1.35em;
+  counter-increment: dt-academic-section;
+  counter-reset: dt-academic-subsection dt-academic-subsubsection;
+}
+html[data-style="academic"] .markdown-body h3 {
+  margin: 1.5em 0 0.6em;
+  font-size: 1.15em;
+  counter-increment: dt-academic-subsection;
+  counter-reset: dt-academic-subsubsection;
+}
+html[data-style="academic"] .markdown-body h4 {
+  margin: 1.3em 0 0.5em;
+  font-size: 1em;
+  counter-increment: dt-academic-subsubsection;
+}
+html[data-style="academic"] .markdown-body h2::before {
+  content: counter(dt-academic-section);
+  margin-right: 0.85em;
+}
+html[data-style="academic"] .markdown-body h3::before {
+  content: counter(dt-academic-section) "." counter(dt-academic-subsection);
+  margin-right: 0.85em;
+}
+html[data-style="academic"] .markdown-body h4::before {
+  content: counter(dt-academic-section) "." counter(dt-academic-subsection) "." counter(dt-academic-subsubsection);
+  margin-right: 0.85em;
+}
+/* \paragraph and \subparagraph: bold and italic, at text size, unnumbered. */
+html[data-style="academic"] .markdown-body h5 { margin: 1.2em 0 0.4em; font-size: 1em; }
+html[data-style="academic"] .markdown-body h6 { margin: 1.2em 0 0.4em; font-size: 1em; font-style: italic; font-weight: 400; color: inherit; }
+html[data-style="academic"] .markdown-body :is(h1, h2, h3, h4, h5, h6) + p { text-indent: 0; }
+
+/* Links: coloured like hyperref, no underline until hovered. */
+html[data-style="academic"] .markdown-body a { color: var(--color-accent-fg); }
+
+/* Inline code: typewriter type, without a pill behind it. */
+html[data-style="academic"] .markdown-body :not(pre) > code {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  font-size: 0.86em;
+}
+html[data-style="academic"] .markdown-body pre {
+  border-radius: 2px;
+  border-left: 2px solid var(--color-border-default);
+  font-size: 0.8em;
+  line-height: 1.5;
+}
+
+/* Quotations: the quote environment, indented on both sides and a little smaller. Callouts keep their look. */
+html[data-style="academic"] .markdown-body blockquote:not(.callout) {
+  margin: 0 2.5em 1em;
+  padding: 0;
+  border: 0;
+  font-size: 0.94em;
+  color: inherit;
+}
+html[data-style="academic"] .markdown-body blockquote:not(.callout) blockquote:not(.callout) { margin-right: 0; margin-left: 2em; }
+
+/* Tables: booktabs. A heavy rule above and below, a light one under the header, no verticals, no stripes. */
+html[data-style="academic"] .markdown-body table {
+  margin-left: auto;
+  margin-right: auto;
+  border-top: 1.5px solid var(--color-fg-default);
+  border-bottom: 1.5px solid var(--color-fg-default);
+  font-variant-numeric: lining-nums tabular-nums;
+}
+html[data-style="academic"] .markdown-body table tr,
+html[data-style="academic"] .markdown-body table tr:nth-child(2n) {
+  background-color: transparent;
+  border-top: 0;
+}
+html[data-style="academic"] .markdown-body table :is(th, td) {
+  padding: 0.3em 0.9em;
+  border: 0;
+}
+html[data-style="academic"] .markdown-body table thead th {
+  border-bottom: 1px solid var(--color-fg-default);
+  font-weight: 700;
+}
+html[data-style="academic"] .markdown-body table.front-matter-table {
+  margin-left: 0;
+}
+
+/* A rule is a short centred line. */
+html[data-style="academic"] .markdown-body hr {
+  width: 30%;
+  height: 0;
+  margin: 2em auto;
+  border: 0;
+  border-top: 1px solid var(--color-border-default);
+  background: transparent;
+}
+
+/* Footnotes: smaller, below a short rule at the left, as in LaTeX. */
+html[data-style="academic"] .markdown-body .footnotes {
+  font-size: 0.86em;
+  color: inherit;
+}
+html[data-style="academic"] .markdown-body .footnotes-sep {
+  width: 33%;
+  margin: 2.5em 0 1em;
+  border-top: 1px solid var(--color-fg-muted);
+}
+html[data-style="academic"] .markdown-body .footnotes li { margin-bottom: 0.3em; }
+
+html[data-style="academic"] .markdown-body dt { font-weight: 700; }
+html[data-style="academic"] .markdown-body dd { margin-left: 1.5em; }
+
+/* Printing keeps print.css's 11 pt size; links print as plain text. */
+@media print {
+  html[data-style="academic"] .markdown-body a { color: inherit; }
+}

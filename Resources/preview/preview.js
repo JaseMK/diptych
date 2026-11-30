@@ -1164,8 +1164,96 @@
     return lo;
   }
 
+  // --- Styles (PLAN.md 11.1) --------------------------------------------------------------------
+  const BUILT_IN_STYLES = ["github", "academic", "book"];
+
+  /** Same rule as StyleCatalog.isUserStyleFileName: a visible `*.css` file name with no folders. */
+  function isUserStyleFileName(name) {
+    return typeof name === "string" && name[0] !== "." && !/[/\\\0]/.test(name) && /^.+\.css$/i.test(name);
+  }
+
+  /**
+   * The page side of a stored style ("github" | "academic" | "book" | "user:<file name>"): the value of
+   * data-style on <html>, and for a user style its sheet's URL with a ?v= cache-buster. Anything unknown
+   * or malformed is GitHub.
+   */
+  function styleInfo(style, version) {
+    const s = typeof style === "string" ? style : "";
+    if (BUILT_IN_STYLES.indexOf(s) >= 0) return { attr: s, href: null };
+    if (s.slice(0, 5) === "user:" && isUserStyleFileName(s.slice(5))) {
+      return { attr: "user", href: "diptych://style/" + encodeURIComponent(s.slice(5)) + "?v=" + (Number(version) || 0) };
+    }
+    return { attr: "github", href: null };
+  }
+
+  /**
+   * Switches the page's style: data-style on <html>, plus, for a user style, <link id="dt-user-style">
+   * last in <head>. A reload (the file was saved) adds a fresh link with a new ?v= and removes the old one
+   * only once the new one has loaded or failed, so the page never flashes unstyled. A user style whose file
+   * has gone fails to load, which leaves the GitHub look.
+   *   env: {document, onLayoutChange(), setTimeout}
+   */
+  function createStyleSwitcher(env) {
+    const doc = env.document;
+    const later = env.setTimeout || setTimeout;
+    const layoutChange = function () { if (env.onLayoutChange) env.onLayoutChange(); };
+    let current = "github";
+    let version = 0;
+    let links = []; // the user style links this switcher added, oldest first; the last is the current one
+    let loaded = Promise.resolve(true);
+
+    function settle(link) {
+      const i = links.indexOf(link);
+      if (i < 0) return; // already replaced by a style switch
+      for (const old of links.slice(0, i)) old.remove();
+      links = links.slice(i);
+      layoutChange();
+    }
+
+    function apply(style, reload) {
+      current = typeof style === "string" ? style : "github";
+      if (reload) version++;
+      const info = styleInfo(current, version);
+      doc.documentElement.setAttribute("data-style", info.attr);
+      if (!info.href) {
+        if (links.length) {
+          for (const l of links) l.remove();
+          links = [];
+          layoutChange();
+        }
+        loaded = Promise.resolve(true);
+        return;
+      }
+      const newest = links[links.length - 1];
+      if (newest && newest.getAttribute("href") === info.href) return; // already there, or on its way
+      const link = doc.createElement("link");
+      link.setAttribute("rel", "stylesheet");
+      link.setAttribute("href", info.href);
+      if (newest) newest.removeAttribute("id");
+      link.setAttribute("id", "dt-user-style");
+      loaded = new Promise(function (resolve) {
+        link.addEventListener("load", function () { settle(link); resolve(true); });
+        link.addEventListener("error", function () { settle(link); resolve(false); });
+      });
+      links.push(link);
+      doc.head.appendChild(link);
+    }
+
+    return {
+      apply,
+      /** Re-reads the current user style's file; nothing for built-in styles. */
+      reload() { if (styleInfo(current, 0).href) apply(current, true); },
+      /** Resolves true once the user style has loaded (or there is none), false if it failed or timed out. */
+      whenLoaded(timeoutMs) {
+        return Promise.race([loaded, new Promise(function (r) { later(function () { r(false); }, timeoutMs); })]);
+      },
+      get current() { return current; },
+    };
+  }
+
   const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
-    monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine };
+    monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine,
+    isUserStyleFileName, styleInfo, createStyleSwitcher };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -1552,10 +1640,12 @@
 
   // --- Reading settings --------------------------------------------------------------------------
   const READING = {
-    font: ["system", "serif", "mono"],
+    font: ["auto", "system", "serif", "mono"], // auto: the style's own font (no font rule)
     width: ["narrow", "medium", "wide", "full"],
     theme: ["auto", "light", "dark", "sepia"],
   };
+  // The style (PLAN.md 11.1): data-style on <html> and, for a user style, its <link>.
+  const styles = createStyleSwitcher({ document, onLayoutChange: function () { layoutChanged(); } });
   function applyReadingSettings(s) {
     const root = document.documentElement;
     const prevTheme = mermaidTheme();
@@ -1563,6 +1653,7 @@
       const v = s && READING[k].includes(s[k]) ? s[k] : READING[k][k === "width" ? 1 : 0];
       root.setAttribute("data-" + k, v);
     }
+    styles.apply(s && s.style, false);
     if (mermaidTheme() !== prevTheme) rethemeMermaid();
     layoutChanged();
   }
@@ -1949,9 +2040,17 @@
       post({ type: "rendered" });
     },
 
-    /** Reading settings: {font, width, theme}. Attributes on <html> that preview.css keys off. */
+    /** Reading settings: {font, width, theme, style}. Attributes on <html> that preview.css keys off. */
     setReadingSettings(settings) {
       try { applyReadingSettings(settings); } catch (e) { console.error("Diptych.setReadingSettings failed", e); }
+    },
+    /** The chosen user style's file was saved: load it again (the document is not re-rendered). */
+    reloadUserStyle() {
+      try { styles.reload(); } catch (e) { console.error("Diptych.reloadUserStyle failed", e); }
+    },
+    /** Resolves once the user style sheet has loaded or failed (or after 5 s), for printing. */
+    styleLoaded() {
+      return styles.whenLoaded(5000);
     },
 
     /** Printing is always light: re-render diagrams with the light theme, then restore afterwards. */
