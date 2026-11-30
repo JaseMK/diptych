@@ -5,6 +5,7 @@ import Foundation
 /// - `diptych://app/<p>`   → a file inside the bundled `preview` resources folder (`..` is rejected).
 /// - `diptych://doc/<p>`   → a file relative to the open document's folder (percent-decoded).
 /// - `diptych://file/<abs>`→ an absolute local file path.
+/// - `diptych://style/<p>` → a file inside the user's Styles folder (PLAN.md §11.1; same rules as `app`).
 public enum SchemeURL {
     public static let scheme = "diptych"
 
@@ -12,7 +13,7 @@ public enum SchemeURL {
     public static let indexURL = URL(string: "diptych://app/index.html")!
 
     public enum Host: String, Sendable {
-        case app, doc, file
+        case app, doc, file, style
     }
 
     /// The host of a `diptych://` URL, or nil for other schemes / unknown hosts.
@@ -33,14 +34,24 @@ public enum SchemeURL {
     /// - Parameters:
     ///   - resourcesRoot: the bundled `preview` folder that `diptych://app/` maps to.
     ///   - documentFolder: the folder containing the open document, nil when untitled.
-    public static func resolve(_ url: URL, resourcesRoot: URL, documentFolder: URL?) -> URL? {
+    ///   - stylesFolder: the user's Styles folder that `diptych://style/` maps to; nil serves nothing there.
+    public static func resolve(_ url: URL, resourcesRoot: URL, documentFolder: URL?, stylesFolder: URL? = nil) -> URL? {
         guard let host = host(of: url) else { return nil }
         let path = decodedPath(of: url)
         switch host {
         case .app: return appResource(path: path, root: resourcesRoot)
         case .doc: return documentResource(path: path, folder: documentFolder)
         case .file: return absoluteFile(path: path)
+        case .style: return styleResource(path: path, folder: stylesFolder)
         }
+    }
+
+    /// `diptych://style/<path>`: a user style sheet, or a font or image beside it, inside the Styles folder.
+    /// The same rules as `app` (no `..`, no backslashes, must stay inside the folder), except that an empty
+    /// path is never served: there is no index file.
+    public static func styleResource(path: String, folder: URL?) -> URL? {
+        guard let folder, path.contains(where: { $0 != "/" }) else { return nil }
+        return appResource(path: path, root: folder)
     }
 
     /// `diptych://app/<path>`. An empty path or "/" maps to `index.html`. Any `..` component is rejected,

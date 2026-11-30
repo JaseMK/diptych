@@ -59,7 +59,8 @@ public enum PreviewMessage: Equatable, Sendable {
 
 /// How the preview looks. Stored in UserDefaults as JSON under `Preferences.readingSettings`.
 public struct ReadingSettings: Equatable, Codable, Sendable {
-    public enum Font: String, CaseIterable, Codable, Sendable { case system, serif, mono }
+    /// `auto` ("Style default", v1.4) adds no font rule, so the chosen style's font shows.
+    public enum Font: String, CaseIterable, Codable, Sendable { case auto, system, serif, mono }
     /// Maximum width of the text column.
     public enum Width: String, CaseIterable, Codable, Sendable { case narrow, medium, wide, full }
     /// `auto` follows the system appearance; `sepia` is a warm light theme.
@@ -68,12 +69,37 @@ public struct ReadingSettings: Equatable, Codable, Sendable {
     public var font: Font
     public var width: Width
     public var theme: Theme
+    /// The preview style (v1.4, PLAN.md §11.1): `"github"`, `"academic"`, `"book"` or `"user:<file name>"`.
+    /// See `StyleID` for parsing.
+    public var style: String
 
-    public init(font: Font = .system, width: Width = .medium, theme: Theme = .auto) {
+    public init(font: Font = .auto, width: Width = .medium, theme: Theme = .auto, style: String = StyleID.github.rawValue) {
         self.font = font
         self.width = width
         self.theme = theme
+        self.style = style
     }
 
     public static let `default` = ReadingSettings()
+
+    private enum CodingKeys: String, CodingKey { case font, width, theme, style }
+
+    /// Tolerant decoding: a missing or unknown value falls back to its default, key by key, so settings
+    /// stored by older (or newer) versions keep working.
+    ///
+    /// Before v1.4 there were no styles and "System" was simply the default font, so JSON without a
+    /// `style` key that says `"font": "system"` means "the default look": it becomes `.auto`, which looks
+    /// the same with the GitHub style but lets a style chosen later show its own font.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: RawRepresentable>(_ key: CodingKeys, _ fallback: T) -> T where T.RawValue == String {
+            guard let raw = try? container.decodeIfPresent(String.self, forKey: key) else { return fallback }
+            return T(rawValue: raw) ?? fallback
+        }
+        let storedStyle = (try? container.decodeIfPresent(String.self, forKey: .style)) ?? nil
+        var font: Font = value(.font, Font.auto)
+        if storedStyle == nil, font == .system { font = .auto }
+        self.init(font: font, width: value(.width, Width.medium), theme: value(.theme, Theme.auto),
+                  style: storedStyle ?? StyleID.github.rawValue)
+    }
 }

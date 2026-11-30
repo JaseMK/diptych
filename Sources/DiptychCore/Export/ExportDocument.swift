@@ -19,19 +19,26 @@ public struct ExportDocument: Equatable, Sendable {
     public var bodyHTML: String
     public var stylesheets: [Stylesheet]
     public var language: String
+    /// The preview style, written as `data-style` on `<html>` so the built-in style's scoped rules apply
+    /// (PLAN.md §11.1). nil writes no attribute.
+    public var style: StyleID?
 
-    public init(title: String, bodyHTML: String, stylesheets: [Stylesheet] = [], language: String = "en") {
+    public init(title: String, bodyHTML: String, stylesheets: [Stylesheet] = [], language: String = "en",
+                style: StyleID? = nil) {
         self.title = title
         self.bodyHTML = bodyHTML
         self.stylesheets = stylesheets
         self.language = language
+        self.style = style
     }
 
     /// The complete HTML document.
     public func render() -> String {
         var out = ""
         out += "<!DOCTYPE html>\n"
-        out += "<html lang=\"\(Self.escapeAttribute(language))\">\n<head>\n"
+        var htmlAttributes = "lang=\"\(Self.escapeAttribute(language))\""
+        if let style { htmlAttributes += " data-style=\"\(Self.escapeAttribute(style.dataStyleAttribute))\"" }
+        out += "<html \(htmlAttributes)>\n<head>\n"
         out += "<meta charset=\"utf-8\">\n"
         out += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
         out += "<meta name=\"color-scheme\" content=\"light dark\">\n"
@@ -87,6 +94,7 @@ public struct ExportDocument: Equatable, Sendable {
     ///   applies on screen in dark mode, and one with `light` only in light mode, so the two never fight;
     /// - `vendor/katex/` CSS is left out (live preview only; exports use MathML);
     /// - the app's own CSS (`preview.css`, …) comes next;
+    /// - built-in styles (`styles/*.css`, PLAN.md §11.1) follow, whatever their names say;
     /// - `*print*` CSS comes last and is scoped to `media="print"`.
     ///
     /// - Parameter files: `name` is the path relative to the preview folder, e.g. `vendor/github-dark.min.css`.
@@ -104,9 +112,11 @@ public struct ExportDocument: Equatable, Sendable {
 
             var media: String?
             let rank: Int
-            if base.contains("print") {
-                media = "print"
+            if lower.hasPrefix(builtInStylesFolder) {
                 rank = 4
+            } else if base.contains("print") {
+                media = "print"
+                rank = 5
             } else if base.contains("dark") {
                 media = "screen and (prefers-color-scheme: dark)"
                 rank = 2
@@ -126,5 +136,26 @@ public struct ExportDocument: Equatable, Sendable {
         return ranked
             .sorted { ($0.rank, $0.sheet.name) < ($1.rank, $1.sheet.name) }
             .map(\.sheet)
+    }
+
+    /// Folder of the built-in styles inside the preview resources (lowercase, with the trailing slash).
+    static let builtInStylesFolder = "styles/"
+
+    /// The style sheets for an export in `style` (PLAN.md §11.1): the bundled sheets (already ordered) with
+    /// only the chosen built-in style kept, then the user style's CSS, if any, last of all.
+    ///
+    /// - Parameters:
+    ///   - bundled: the result of `orderedStylesheets`.
+    ///   - userCSS: the text of the user style's file; nil (or a built-in style) adds nothing.
+    public static func stylesheets(_ bundled: [Stylesheet], for style: StyleID, userCSS: String?) -> [Stylesheet] {
+        let keep = style.builtInStylesheetPath?.lowercased()
+        var sheets = bundled.filter { sheet in
+            let lower = sheet.name.lowercased()
+            return !lower.hasPrefix(builtInStylesFolder) || lower == keep
+        }
+        if let name = style.userFileName, let userCSS {
+            sheets.append(Stylesheet(name: "Styles/\(name)", css: userCSS))
+        }
+        return sheets
     }
 }

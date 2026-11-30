@@ -71,6 +71,10 @@ public enum LinkPolicy {
                   let file = SchemeURL.absoluteFile(path: path),
                   SchemeURL.isMarkdownFile(file) else { return .cancel }
             return .openDocument(file)
+
+        case .style:
+            // Style sheets and their fonts are sub-resources: never a page to navigate to.
+            return .cancel
         }
     }
 }
