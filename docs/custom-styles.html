@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Make your own style · Diptych</title>
+  <meta name="description" content="How to change the look of Diptych's Markdown preview with a CSS file of your own, starting from the Dracula, Solarized and Nord samples.">
+  <link rel="canonical" href="https://jasemk.github.io/diptych/custom-styles.html">
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="apple-touch-icon" href="assets/icon-512.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,400;0,500;0,700;0,800;1,400&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="hero hero--compact">
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="./">
+        <img src="assets/favicon.png" alt="" width="28" height="28">
+        Diptych
+      </a>
+      <ul>
+        <li><a href="./#features">Features</a></li>
+        <li><a href="./#install">Install</a></li>
+        <li><a href="https://github.com/JaseMK/diptych">Source</a></li>
+      </ul>
+    </nav>
+
+    <div class="hero__intro">
+      <h1>Make your own style</h1>
+      <p class="lede">The preview's look is plain CSS. Drop a <code>.css</code> file into Diptych's Styles folder and it appears in Settings, ready to pick. Save the file and the preview updates as you type.</p>
+      <p class="fineprint">For Diptych 1.4 and later.</p>
+    </div>
+  </header>
+
+  <main id="main" class="doc">
+
+    <section aria-labelledby="start-h">
+      <h2 id="start-h">Start from a sample</h2>
+      <p>Diptych puts three sample styles in the Styles folder the first time it runs. Each one has a light and a dark version, so it follows <strong>Settings ▸ Preview ▸ Colours</strong>. Pick one under <strong>Style</strong> to try it.</p>
+
+      <div class="samples">
+        <figure>
+          <img src="assets/screens/style-dracula-dark.jpg" width="900" height="750" alt="The Diptych preview in the Dracula style: a dark purple-grey page with purple headings, cyan links and orange bold text.">
+          <figcaption><strong>Dracula</strong> Dracula in dark mode, Alucard in light mode. The most fully commented of the three, so it's the best one to copy.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screens/style-solarized-light.jpg" width="900" height="750" alt="The Diptych preview in the Solarized style: a cream page with grey-blue text, blue links and a beige code block.">
+          <figcaption><strong>Solarized</strong> Solarized Light and Solarized Dark, built from the sixteen Solarized colours.</figcaption>
+        </figure>
+        <figure>
+          <img src="assets/screens/style-nord-dark.jpg" width="900" height="750" alt="The Diptych preview in the Nord style: a dark slate page with pale text and frosty blue links.">
+          <figcaption><strong>Nord</strong> Polar Night when dark, Snow Storm when light. It also changes the typeface, to show a style can do more than colour.</figcaption>
+        </figure>
+      </div>
+
+      <ol class="steps">
+        <li>Open <strong>Settings ▸ Preview</strong>, click the <strong>Style</strong> menu and choose <strong>Open Styles Folder…</strong> The folder is <code>~/Library/Application&nbsp;Support/Diptych/Styles</code>.</li>
+        <li>Duplicate a sample (<kbd>⌘D</kbd> in the Finder) and rename the copy, for example <code>Mine.css</code>. The name before <code>.css</code> is the name in the menu.</li>
+        <li>Choose your copy under <strong>Style</strong>.</li>
+        <li>Open the file in any text editor, change it and save. Every open preview reloads it straight away.</li>
+      </ol>
+      <p class="note">Diptych never overwrites a file in the Styles folder, so it's safe to edit the samples themselves. If you delete one, it stays deleted. The originals are also <a href="https://github.com/JaseMK/diptych/tree/main/Resources/sample-styles">on GitHub</a>.</p>
+    </section>
+
+    <section aria-labelledby="basics-h">
+      <h2 id="basics-h">The basics</h2>
+      <p>The rendered document sits in an element with the class <code>markdown-body</code>. Whenever you've chosen a style of your own, Diptych sets <code>data-style="user"</code> on the page's <code>&lt;html&gt;</code> element. Start your selectors with it: the extra weight makes your rules win over the built-in colour themes, Sepia included.</p>
+<pre><code>/* Mine.css */
+html[data-style="user"] .markdown-body {
+  font-family: "Charter", Georgia, serif;
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+html[data-style="user"] .markdown-body h1,
+html[data-style="user"] .markdown-body h2 {
+  border-bottom: 0;
+  letter-spacing: -0.01em;
+}</code></pre>
+      <p>Rules that change type or spacing like this also apply when you print or export, which is usually what you want. Colours are different; see <a href="#print-h">Printing and export</a>.</p>
+    </section>
+
+    <section aria-labelledby="colours-h">
+      <h2 id="colours-h">Colours</h2>
+      <p>The preview is built on GitHub's Markdown CSS, which takes its colours from variables. Set the variables and text, tables, quotes, code boxes and footnotes all follow. These are the ones that matter most:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Variable</th><th scope="col">Used for</th></tr></thead>
+          <tbody>
+            <tr><td><code>--color-fg-default</code></td><td>Body text and headings</td></tr>
+            <tr><td><code>--color-fg-muted</code></td><td>Quotes, footnotes, table headers in front matter</td></tr>
+            <tr><td><code>--color-canvas-default</code></td><td>The page behind the text, and table rows</td></tr>
+            <tr><td><code>--color-canvas-subtle</code></td><td>Code blocks and every other table row</td></tr>
+            <tr><td><code>--color-border-default</code></td><td>Table borders, the bar beside quotes, horizontal rules</td></tr>
+            <tr><td><code>--color-border-muted</code></td><td>Lines under headings</td></tr>
+            <tr><td><code>--color-neutral-muted</code></td><td>The background of <code>inline code</code></td></tr>
+            <tr><td><code>--color-accent-fg</code></td><td>Links</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The window behind the page is the <code>body</code>, so set its background too:</p>
+<pre><code>@media screen {
+  html[data-style="user"] body { background: #282a36; }
+
+  html[data-style="user"] .markdown-body {
+    --color-fg-default: #f8f8f2;
+    --color-fg-muted: #6272a4;
+    --color-canvas-default: #282a36;
+    --color-canvas-subtle: #343746;
+    --color-border-default: #44475a;
+    --color-border-muted: #44475a;
+    --color-neutral-muted: #44475a;
+    --color-accent-fg: #8be9fd;
+    color: var(--color-fg-default);
+  }
+}</code></pre>
+    </section>
+
+    <section aria-labelledby="modes-h">
+      <h2 id="modes-h">Light and dark</h2>
+      <p>The <code>prefers-color-scheme</code> media query follows <strong>Settings ▸ Preview ▸ Colours</strong>: Automatic follows the Mac, Light and Sepia count as light, and Dark is dark. The samples keep their palette in custom properties and swap them for light mode, so the rest of the file is written once:</p>
+<pre><code>@media screen {
+  html[data-style="user"] { --bg: #282a36; --fg: #f8f8f2; }
+}
+@media screen and (prefers-color-scheme: light) {
+  html[data-style="user"] { --bg: #fffbeb; --fg: #1f1f1f; }
+}</code></pre>
+      <p>A style that only has a dark palette works too, but diagrams and other parts Diptych colours for you will still follow the Colours setting, so set Colours to Dark when you use it.</p>
+    </section>
+
+    <section aria-labelledby="code-h">
+      <h2 id="code-h">Code, callouts and the rest</h2>
+      <ul class="plain">
+        <li><strong>Syntax colours in code blocks</strong> come from highlight.js, which wraps each token in a class: <code>.hljs-keyword</code>, <code>.hljs-string</code>, <code>.hljs-comment</code>, <code>.hljs-title</code>, <code>.hljs-number</code>, <code>.hljs-type</code>, <code>.hljs-built_in</code> and so on. Each sample has a complete set to copy.</li>
+        <li><strong>Callouts</strong> such as <code>&gt; [!NOTE]</code> are blockquotes with a class (<code>callout-note</code>, <code>callout-tip</code>, <code>callout-important</code>, <code>callout-warning</code>, <code>callout-caution</code>) and take their colour from <code>--callout-color</code>.</li>
+        <li><strong>Text width</strong> is <code>--dt-content-width</code> on <code>&lt;html&gt;</code>. It normally follows the Width setting, so leave it alone unless your style needs a particular measure.</li>
+        <li><strong>Fonts:</strong> with <strong>Font</strong> set to <strong>Style default</strong> (the default), your style's font is used. Choosing System, Serif or Monospaced overrides it.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="print-h">
+      <h2 id="print-h">Printing and export</h2>
+      <p>Print, Export as PDF and Export as HTML use your style. Put colours inside <code>@media screen { … }</code>, as the samples do, so printed pages stay black on white; anything outside it, such as fonts and spacing, applies on paper too.</p>
+      <p>Exported HTML includes your CSS. Fonts or images that sit beside your style in the Styles folder are not copied into the export, so the HTML falls back to other fonts on another Mac.</p>
+    </section>
+
+    <section aria-labelledby="files-h">
+      <h2 id="files-h">Fonts and images</h2>
+      <p>Put font files or images next to your style and point to them with a relative <code>url()</code>, for example <code>src: url("fonts/Inter.woff2")</code>. Fonts installed on your Mac can simply be named in <code>font-family</code>.</p>
+      <p>Fonts loaded from the web (with <code>@import</code> or an <code>https://</code> URL) are treated like any other remote content: windows where Diptych blocks remote content don't load them. Keep fonts local if you want them everywhere.</p>
+    </section>
+
+    <section aria-labelledby="credits-h">
+      <h2 id="credits-h">Credits</h2>
+      <p>The sample styles are Diptych's own CSS, built on the published palettes of <a href="https://draculatheme.com/">Dracula</a> (Dracula Theme), <a href="https://ethanschoonover.com/solarized/">Solarized</a> (Ethan Schoonover) and <a href="https://www.nordtheme.com/">Nord</a> (Sven Greb). All three are released under the MIT licence; the notices are in each file and in Diptych's <a href="https://github.com/JaseMK/diptych/blob/main/THIRD-PARTY-NOTICES.md">third-party notices</a>.</p>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    <p><img src="assets/favicon.png" alt="" width="20" height="20"> Diptych</p>
+    <ul>
+      <li><a href="./">Home</a></li>
+      <li><a href="https://github.com/JaseMK/diptych">Source code</a></li>
+      <li><a href="https://github.com/JaseMK/diptych/issues">Report a bug</a></li>
+      <li><a href="https://github.com/JaseMK/diptych/blob/main/CHANGELOG.md">What's new</a></li>
+      <li><a href="https://github.com/JaseMK/diptych/blob/main/LICENSE">MIT licence</a></li>
+    </ul>
+  </footer>
+</body>
+</html>

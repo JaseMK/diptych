@@ -291,6 +291,48 @@ kbd {
 .footer ul { display: flex; flex-wrap: wrap; gap: 20px; list-style: none; margin: 0; padding: 0; }
 .footer a { color: var(--muted); }
 
+/* ---------- Article pages (custom-styles.html) ---------- */
+
+.hero--compact { padding-bottom: clamp(40px, 6vw, 64px); }
+.hero--compact .hero__intro h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); }
+
+.doc { max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); }
+.doc section { max-width: 780px; padding-top: clamp(48px, 7vw, 80px); }
+.doc h2 { margin: 0 0 16px; font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+.doc p { margin: 0 0 16px; color: var(--muted); }
+.doc strong { color: var(--ink); }
+.doc .steps { margin: 24px 0 8px; }
+.doc .note { font-size: 0.95rem; }
+.doc pre {
+  margin: 0 0 20px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--night);
+  color: var(--night-text);
+  overflow-x: auto;
+  line-height: 1.6;
+}
+.doc pre code { background: none; padding: 0; font-size: 0.85rem; }
+.doc ul.plain { margin: 0; padding: 0; list-style: none; }
+.doc ul.plain li { padding: 12px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.doc ul.plain li:last-child { border-bottom: 0; }
+
+.doc .table-wrap { overflow-x: auto; margin: 0 0 20px; }
+.doc table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+.doc th, .doc td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.doc td { color: var(--muted); }
+.doc th { font-weight: 700; }
+
+.doc section:first-child { max-width: none; }
+.doc section:first-child > :not(.samples) { max-width: 780px; }
+.samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: clamp(16px, 2.5vw, 28px); margin: 28px 0 8px; }
+.samples figure { margin: 0; }
+.samples img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+.samples figcaption { margin-top: 10px; font-size: 0.93rem; color: var(--muted); }
+.samples figcaption strong { display: block; color: var(--ink); }
+
+.doc + .footer { margin-top: clamp(64px, 9vw, 112px); }
+
 /* ---------- Small screens ---------- */
 
 @media (max-width: 760px) {
