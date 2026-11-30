@@ -27,10 +27,10 @@ html[data-style="book"] .markdown-body > p {
 html[data-style="book"] .markdown-body > p:has(+ p) { margin-bottom: 0; }
 html[data-style="book"] .markdown-body > p + p:not(:has(> img:only-child)) { text-indent: 1.4em; }
 
-/* The opening line after a chapter or section heading is set in small capitals. */
-html[data-style="book"] .markdown-body :is(h1, h2) + p::first-line {
-  font-variant-caps: all-small-caps;
-  letter-spacing: 0.04em;
+/* The opening line after a chapter heading is set in small capitals (lower case only, so capitals stay
+   capitals and it doesn't shout; after every section heading it was too much). */
+html[data-style="book"] .markdown-body h1 + p::first-line {
+  font-variant-caps: small-caps;
 }
 
 /* Headings: centred, never bold. Chapters large, sections in spaced small capitals, then italics. */
@@ -52,7 +52,7 @@ html[data-style="book"] .markdown-body h2 {
   margin: 2.2em 0 1em;
   font-size: 1.2em;
   font-variant-caps: all-small-caps;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.08em;
 }
 html[data-style="book"] .markdown-body h3 {
   margin: 1.8em 0 0.8em;
