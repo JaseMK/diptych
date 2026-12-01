@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.0 (2026-12-01)
+
+### New
+
+- **Files sidebar.** The left sidebar has two tabs: **Outline** (the headings, as before) and **Files**, a tree of
+  the folders and Markdown files around the open document. Click a file, or press Return on it, to open it; a
+  file that's already open is brought forward. Folders expand as you go, the current file is highlighted, and
+  the tree updates when files are added, renamed or deleted on disk. It's a view of a folder, not a vault:
+  nothing is written into the folder.
+- **Choosing the folder.** The tree shows the document's own folder, or one you pick: **File ▸ Open Folder…**
+  (⌥⌘O), the folder menu at the top of the tree (go up a level, or choose a recent folder), or **Set as Root**
+  on a folder's right-click menu. Files you open from the tree, Quick Open or a link in the preview keep the same
+  folder, and each window remembers its folder after a relaunch. With no window open, Open Folder… starts a new
+  document showing that folder.
+- **Quick Open searches the sidebar's folder** rather than only the document's own folder.
+- The right-click menu also has **Reveal in Finder** and **Copy Path**.
+- A renamed or moved folder is followed when the open file moved with it. A folder that's deleted, or on a
+  disk that's ejected, shows "Can't show this folder" until it comes back.
+
+### Changed
+
+- **View ▸ Show/Hide Sidebar** (⌃⌘S) replaces Show/Hide Outline. **View ▸ Outline** (⌃⌘1) and **View ▸ Files**
+  (⌃⌘2) switch the sidebar's tab and show it.
+
+### Known limits
+
+- Only folders and Markdown files are listed. A folder shows at most 2,000 items, with a note saying how many
+  more there are.
+
 ## 1.4.2 (2026-12-01)
 
 - **Fixed: a long paste could leave the cursor off screen.** After pasting text or an image, or dropping a

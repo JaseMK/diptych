@@ -8,7 +8,19 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
 
-New in 1.4 (see [CHANGELOG.md](CHANGELOG.md)):
+New in 1.5 (see [CHANGELOG.md](CHANGELOG.md)):
+
+- **Files sidebar.** The left sidebar has two tabs: Outline (the headings, as before) and Files, a tree of the
+  folders and Markdown files around the open document. Click a file to open it, or to bring it forward if it's
+  already open; folders expand as you go, and the tree updates as files change on disk. The
+  current file is highlighted. It's a view of a folder, not a vault: nothing is written into the folder.
+- **Choosing the folder.** The folder shown is the document's own folder, unless you pick another: File ▸ Open
+  Folder… (⌥⌘O), the folder menu at the top of the tree (go up a level, or pick a recent folder), or Set as
+  Root on a folder's right-click menu. Files you open from the tree, Quick Open or a link keep the same folder,
+  and each window remembers its folder after a relaunch. Quick Open searches that folder too.
+- View ▸ Show/Hide Sidebar (⌃⌘S, was Show/Hide Outline), plus View ▸ Outline (⌃⌘1) and View ▸ Files (⌃⌘2).
+
+New in 1.4:
 
 - **Styles.** Settings ▸ Preview ▸ Style picks how the preview looks: GitHub, Academic or Book, or a `.css` file
   of your own in `~/Library/Application Support/Diptych/Styles/`. Your style can target `.markdown-body` and use
@@ -79,6 +91,7 @@ click **Change All…**.
 |---|---|
 | ⌘N / ⌘O / ⌘S | New / Open / Save |
 | ⇧⌘O | Quick Open… |
+| ⌥⌘O | Open Folder… (show a folder in the Files sidebar) |
 | ⇧⌘[ / ⇧⌘] | Previous / next tab |
 | ⇧⌘E | Export as HTML… |
 | ⌥⌘E | Export as PDF… |
@@ -92,7 +105,8 @@ click **Change All…**.
 | Tab / ⇧Tab in a table | Next / previous cell (Tab in the last cell adds a row) |
 | ⌃⌘T | Tidy the table around the cursor |
 | ⌥⇧⌘C | Copy as Rich Text |
-| ⌃⌘S | Show / Hide Outline |
+| ⌃⌘S | Show / Hide Sidebar |
+| ⌃⌘1 / ⌃⌘2 | Sidebar: Outline / Files |
 | ⌘F | Find (in the editor, or in the page in Preview mode) |
 | ⌘, | Settings |
 

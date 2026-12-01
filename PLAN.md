@@ -1020,6 +1020,7 @@ An untitled document has no root: the Files tab shows "No folder" and a **Choose
 | `Sources/Diptych/Files/FileTreeView.swift` | new: `NSOutlineView` wrapper, root bar, context menu |
 | `Sources/Diptych/Files/FileTreeModel.swift` | new: per-root nodes and expansion, shared across windows; background listing |
 | `Sources/Diptych/Files/FolderEvents.swift` | new: reference-counted FSEvents stream per root |
+| `Sources/Diptych/Files/FolderRoots.swift` | new: window registry, handing roots to new windows, recent roots, Choose Folder… |
 | `ContentView.swift` | sidebar column shows `SidebarView`; root in `@SceneStorage` |
 | `DocumentInfo.swift` | `OutlineSidebar` loses its caption header (moved to `SidebarView`) |
 | `WindowModel.swift` | the window's root; takes `pendingRoot` in `attach` |
@@ -1028,7 +1029,53 @@ An untitled document has no root: the Files tab shows "No folder" and a **Choose
 | `QuickOpenController.swift`, `PreviewController.swift` | record `pendingRoot` before opening; Quick Open searches the root |
 | `PLAN.md`, `CHANGELOG.md`, `README.md`, `docs/`, version number | lead |
 
-### 12.7 Order of work and open questions
+### 12.7 Notes from building it
+
+Built 2026-12-01 on branch `files-sidebar`. DiptychCore logic and FolderEvents were written by two agents in
+their own worktrees against stub contracts, then merged; the UI was reviewed by a third agent before testing.
+
+- **Path spelling:** Foundation maps `/private/var` to `/var` only while a path exists, and FSEvents reports a
+  deleted root as `/private/var/…`. `FolderRootPolicy` and `FolderEvents.normalize` both drop a leading
+  `/private` before `var`, `tmp` and `etc`; tree folders take their event path from the root's normalized path.
+- **Symlinks in a listing:** the link's own name decides whether it counts as Markdown (`x.md` → `x.txt` is
+  listed, `x.txt` → `x.md` is not). A symlinked folder whose name is skipped or whose target is a package is
+  left out.
+- **Recent roots:** Choose Folder…, Open Folder…, Set as Root and picking a recent root add to the list; going
+  up through the root bar's enclosing folders does not (otherwise `/` or `~` would become every file's root).
+- **Restored windows** keep their stored root even when it doesn't contain the file (one chosen with Open
+  Folder…), as long as it exists. A root handed over by an opening window only applies when it contains the file.
+- **Each window model holds its tree,** so switching every window to Outline keeps expansion and watching.
+- **Selection:** the current file is selected when it is revealed. Tree changes keep whatever row the user
+  moved to with the keyboard. A tree change reveals the file again only if it dropped out of the tree, or
+  the root was re-listed. A file merely inside a collapsed folder doesn't count, so collapsed folders stay
+  collapsed.
+- **Tested in the app** (2026-12-01, a test copy on a scratch tree, with real clicks and keys):
+  - Clicking a file row, and Return on a row reached with the arrow keys, open it in a new tab with the root.
+  - The root bar menu goes up a level without adding a recent root.
+  - The context menu: Copy Path copies the path, Set as Root records a recent root, and Reveal in Finder
+    works (checked by the user).
+  - Open Folder… works as a sheet and, with no window open, makes an untitled document with the root.
+  - Quick Open searches the window's root.
+  - A recent root is picked for a file opened from Finder.
+  - A window restored after relaunch keeps a root that doesn't contain its file. Restoration only works
+    after a launch without `-ApplePersistenceIgnoreState`.
+- **Fixed after testing:** the root bar's Recent Folders section was only rebuilt when that window's root
+  changed, so roots chosen in other windows were missing. `FolderRoots` now publishes `recentRoots`. The
+  "No Markdown files" note was nearly invisible in `tertiaryLabelColor` and is now `secondaryLabelColor`.
+- **VoiceOver** reads the tree (checked by the user): an outline named "Files" with a labelled row per item.
+- **Edge cases tested in the app** (2026-12-01): renaming the open file (the tree follows); deleting the root
+  ("Can't show this folder", and the tree comes back by itself when the folder does); a folder of 2,100 files
+  (2,000 rows and "100 more not shown", opened in under three seconds); a root on a disk image (expanding,
+  live updates, ejecting while shown does not block the eject).
+- **Fixed after those tests:**
+  - Renaming or moving the root folder with the open file inside it made the root fall back to the file's own
+    folder. `FolderRootPolicy.movedRoot` now works out where the root went (the file's folders below the root
+    must match), `WindowModel.fileURLChanged` follows it, and the recent roots entry is renamed too.
+  - FSEvents says nothing when a volume is ejected, so the tree kept listing files that were gone. `FileTree`
+    now re-lists on `NSWorkspace` unmount and mount notices for the root's volume: ejecting shows "Can't show
+    this folder", and mounting again brings the tree back.
+
+### 12.8 Order of work and decisions
 
 1. DiptychCore listing and root policy, with tests.
 2. The panel's tabs and View menu items, with the Files tab empty.
@@ -1038,7 +1085,7 @@ An untitled document has no root: the Files tab shows "No folder" and a **Choose
 6. Test in the app (the test copy with its own bundle id): tabs, restored windows, a large folder, a root on
    an external volume, renaming the open file, deleting the root, VoiceOver on the tree.
 
-Open questions, decided as above unless the user says otherwise:
+Decisions (settled by the user on 2026-12-01, after using the sidebar: keep all three as built):
 
 - **Open Folder… with no window open:** a new untitled document is the simplest way to have a window to
   show the tree in. The alternative is to open the folder's `README.md` or `index.md` when there is one.

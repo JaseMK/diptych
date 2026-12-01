@@ -19,6 +19,8 @@ struct ContentView: View {
     @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
     @AppStorage(Preferences.outlineWidth) private var outlineWidth = Preferences.outlineWidthDefault
     @AppStorage(Preferences.readingSettings) private var readingJSON = Preferences.readingSettingsDefault
+    /// This window's Files root, kept so a restored window shows the same folder (PLAN.md §12.2).
+    @SceneStorage("folderRoot") private var storedFolderRoot: String = ""
 
     /// Mirrors `showOutline` (shared by all windows); the split view also changes it when the user drags
     /// the sidebar closed or uses the sidebar button.
@@ -27,7 +29,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $model.columnVisibility) {
-            OutlineSidebar(info: model.info) { model.jumpToHeading($0) }
+            SidebarView(model: model)
                 .background(GeometryReader { geo in
                     Color.clear.onChange(of: geo.size.width) { _, width in rememberOutlineWidth(width) }
                 })
@@ -70,7 +72,8 @@ struct ContentView: View {
             .onAppear {
                 model.columnVisibility = showOutline ? .all : .detailOnly
                 model.viewMode = ViewMode(rawValue: storedMode) ?? ViewMode(rawValue: defaultMode) ?? .split
-                model.attach(text: $document.text, fileURL: fileURL)
+                model.attach(text: $document.text, fileURL: fileURL,
+                             storedFolderRoot: storedFolderRoot.isEmpty ? nil : URL(fileURLWithPath: storedFolderRoot, isDirectory: true))
                 model.applyFontSize(fontSize)
                 model.applySpellChecking(spellChecking)
                 model.applyAutoPair(autoPair)
@@ -82,6 +85,7 @@ struct ContentView: View {
             }
             .onChange(of: document.text) { _, newValue in model.documentTextChanged(newValue) }
             .onChange(of: fileURL) { _, newValue in model.fileURLChanged(newValue) }
+            .onChange(of: model.folderRoot) { _, newValue in storedFolderRoot = newValue?.path ?? "" }
             .onChange(of: isEditable) { _, newValue in model.editor.setEditable(newValue) }
             .onChange(of: model.viewMode) { _, newMode in
                 storedMode = newMode.rawValue

@@ -16,6 +16,8 @@ enum Preferences {
     static let showTabBar = "showTabBar"                // Bool: tab bar shown on a window with one tab
     static let offeredSampleStyles = "offeredSampleStyles" // [String]: sample style files already copied into the Styles folder
     static let remoteContent = "remoteContent"          // RemoteContentSetting.rawValue (PLAN.md §11.2)
+    static let sidebarTab = "sidebarTab"                // SidebarTab.rawValue: the left panel's tab (PLAN.md §12.1)
+    static let recentFolderRoots = "recentFolderRoots"  // [String]: Files roots the user chose, newest first (§12.2)
 
     static let defaultViewModeDefault = ViewMode.split.rawValue
     static let fontSizeDefault: Double = 14
@@ -31,6 +33,7 @@ enum Preferences {
     static let openInTabsDefault = true
     static let showTabBarDefault = true
     static let remoteContentDefault = RemoteContentSetting.default.rawValue
+    static let sidebarTabDefault = SidebarTab.outline.rawValue
 
     /// Decodes the stored JSON; anything unreadable falls back to the defaults.
     static func decodeReadingSettings(_ json: String) -> ReadingSettings {
@@ -58,4 +61,9 @@ enum Preferences {
     static func previewZoom(forFontSize size: Double) -> CGFloat {
         CGFloat(size / fontSizeDefault)
     }
+}
+
+/// The left panel's tabs (PLAN.md §12.1).
+enum SidebarTab: String {
+    case outline, files
 }

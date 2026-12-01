@@ -299,11 +299,8 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
             NSSound.beep()
             return
         }
-        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, error in
-            if let error {
-                Task { @MainActor in NSApp.presentError(error) }
-            }
-        }
+        // Hands this window's Files root to the window that opens (PLAN.md §12.2).
+        FolderRoots.shared.open(url, fromWindow: webView.window)
     }
 
     // MARK: - Configuration helpers

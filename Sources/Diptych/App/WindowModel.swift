@@ -25,7 +25,11 @@ final class WindowModel: ObservableObject {
     var pendingOutlineWidthSave: DispatchWorkItem?
     var outlineWidthBeforeMinimum: Double?
 
-    private(set) var fileURL: URL?
+    @Published private(set) var fileURL: URL?
+    /// The Files sidebar's root folder (PLAN.md §12.2). Nil for an untitled document with no folder chosen.
+    @Published private(set) var folderRoot: URL?
+    /// The window this model's views are in, once they are in one.
+    var window: NSWindow? { editor.view.window }
     private var findMirrorTimer: Timer?
     private var mirroredFindString: String?
     private var lastKnownText: String?
@@ -63,6 +67,24 @@ final class WindowModel: ObservableObject {
         }
         fileWatcher.onChange = { [weak self] in self?.externalFileChanged() }
         preview.remoteContent.onChange = { [weak self] blocked in self?.hasBlockedRemoteContent = blocked }
+        FolderRoots.shared.register(self)
+    }
+
+    /// The Files tree for this window's root. Held here, not only by the tree view, so switching to the
+    /// Outline tab keeps its expansion and its file-system watching for the session (PLAN.md §12.3).
+    private var heldFileTree: FileTree?
+
+    func fileTree(for root: URL) -> FileTree {
+        if let held = heldFileTree, held.root.standardizedFileURL == root.standardizedFileURL { return held }
+        let tree = FileTree.tree(for: root)
+        heldFileTree = tree
+        return tree
+    }
+
+    /// Sets this window's Files root (Choose Folder…, Set as Root, going up a level).
+    func setFolderRoot(_ url: URL?) {
+        guard url?.standardizedFileURL != folderRoot?.standardizedFileURL else { return }
+        folderRoot = url
     }
 
     /// View ▸ Load Remote Content: this window only, until it closes.
@@ -88,8 +110,21 @@ final class WindowModel: ObservableObject {
     }
 
     /// Called once when the window appears.
-    func attach(text: Binding<String>, fileURL: URL?) {
+    func attach(text: Binding<String>, fileURL: URL?, storedFolderRoot: URL?) {
         textBinding = text
+        // The root handed over by the window that opened this file comes first, then the one this window
+        // had last time (restored windows), then the recent roots and the file's folder (PLAN.md §12.2).
+        // A restored root is kept even when it doesn't contain the file (it was chosen with Open Folder…),
+        // as long as it still exists.
+        if let pending = FolderRoots.shared.takePendingRoot(for: fileURL) {
+            folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: pending,
+                                               recentRoots: FolderRoots.shared.recentRoots)
+        } else if let storedFolderRoot, FolderRootPolicy.folderExists(storedFolderRoot) {
+            folderRoot = storedFolderRoot
+        } else {
+            folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: nil,
+                                               recentRoots: FolderRoots.shared.recentRoots)
+        }
         DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
         lastDiskText = fileURL == nil ? nil : text.wrappedValue
@@ -116,7 +151,20 @@ final class WindowModel: ObservableObject {
     }
 
     func fileURLChanged(_ url: URL?) {
+        let previous = fileURL
         fileURL = url
+        if let url {
+            if let root = folderRoot, let previous, !FolderRootPolicy.folderExists(root),
+               let moved = FolderRootPolicy.movedRoot(root, file: previous, movedTo: url) {
+                // The root folder was renamed or moved with this file in it: follow it (PLAN.md §12.7).
+                FolderRoots.shared.recentRootMoved(from: root, to: moved)
+                folderRoot = moved
+            } else {
+                // Saved for the first time, Save As or renamed: keep the root if the file is still inside it.
+                folderRoot = FolderRootPolicy.root(forFile: url, inherited: folderRoot,
+                                                   recentRoots: FolderRoots.shared.recentRoots)
+            }
+        }
         // An untitled document that was just saved: what is on disk is what the editor holds.
         if url != nil, lastDiskText == nil { lastDiskText = editor.text }
         editor.documentURL = url
