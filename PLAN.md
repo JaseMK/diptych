@@ -1049,9 +1049,23 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
   moved to with the keyboard. A tree change reveals the file again only if it dropped out of the tree, or
   the root was re-listed. A file merely inside a collapsed folder doesn't count, so collapsed folders stay
   collapsed.
-- **Not tested in the app** (background control can't click rows, open menus or panels): opening a file by
-  clicking its row or with Return, the root bar menu, the context menu, Choose Folder… / Open Folder…, Quick
-  Open searching the root, restoring a window's root after relaunch, VoiceOver.
+- **Tested in the app** (2026-12-01, a test copy on a scratch tree, with real clicks and keys):
+  - Clicking a file row, and Return on a row reached with the arrow keys, open it in a new tab with the root.
+  - The root bar menu goes up a level without adding a recent root.
+  - The context menu: Copy Path copies the path, Set as Root records a recent root.
+  - Open Folder… works as a sheet and, with no window open, makes an untitled document with the root.
+  - Quick Open searches the window's root.
+  - A recent root is picked for a file opened from Finder.
+  - A window restored after relaunch keeps a root that doesn't contain its file. Restoration only works
+    after a launch without `-ApplePersistenceIgnoreState`.
+- **Fixed after testing:** the root bar's Recent Folders section was only rebuilt when that window's root
+  changed, so roots chosen in other windows were missing. `FolderRoots` now publishes `recentRoots`. The
+  "No Markdown files" note was nearly invisible in `tertiaryLabelColor` and is now `secondaryLabelColor`.
+- **Still open:**
+  - VoiceOver: the tree is an outline named "Files" with a labelled row per item, but nobody has listened to it.
+  - Reveal in Finder wasn't clicked.
+  - The window moved twice when a file opened as a new tab (once from the tree, once from Finder); probably
+    the tab placement in `WindowTabbing`, not the sidebar. Not reproduced on purpose yet.
 
 ### 12.8 Order of work and open questions
 

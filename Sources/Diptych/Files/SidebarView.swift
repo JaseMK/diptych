@@ -109,6 +109,8 @@ private struct EmptyFolderMessage: View {
 private struct RootBar: View {
     let root: URL
     let model: WindowModel
+    /// Observed so the Recent Folders section updates when a root is chosen in any window.
+    @ObservedObject private var roots = FolderRoots.shared
 
     var body: some View {
         Menu {
@@ -121,7 +123,7 @@ private struct RootBar: View {
                     }
                 }
             }
-            let recent = FolderRoots.shared.recentRoots.filter {
+            let recent = roots.recentRoots.filter {
                 $0.standardizedFileURL != root.standardizedFileURL && FolderRootPolicy.folderExists($0)
             }
             if !recent.isEmpty {

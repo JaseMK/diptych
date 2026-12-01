@@ -1,10 +1,11 @@
 // Root folders for the Files sidebar (PLAN.md §12.2): handing a window's root to the windows it opens,
 // the recent roots list, and finding a window's model.
 import AppKit
+import Combine
 import DiptychCore
 
 @MainActor
-final class FolderRoots {
+final class FolderRoots: ObservableObject {
     static let shared = FolderRoots()
 
     private let models = NSHashTable<WindowModel>.weakObjects()
@@ -68,15 +69,16 @@ final class FolderRoots {
 
     // MARK: Recent roots
 
-    var recentRoots: [URL] {
+    /// Published so every window's root bar menu lists roots chosen in any window since it was drawn.
+    @Published private(set) var recentRoots: [URL] =
         (UserDefaults.standard.stringArray(forKey: Preferences.recentFolderRoots) ?? [])
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
-    }
 
     /// Records a root the user chose (Choose Folder…, Set as Root, Open Folder…).
     func noteChosen(_ root: URL) {
         let updated = FolderRootPolicy.addingRecentRoot(root, to: recentRoots)
         UserDefaults.standard.set(updated.map(\.path), forKey: Preferences.recentFolderRoots)
+        recentRoots = updated
     }
 
     /// The user set `root` for `model`'s window (Set as Root, the root bar's menu).

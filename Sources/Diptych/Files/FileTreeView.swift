@@ -373,7 +373,7 @@ final class FileCellView: NSTableCellView {
             toolTip = node.name
         case .note:
             icon.image = nil
-            label.textColor = .tertiaryLabelColor
+            label.textColor = .secondaryLabelColor   // tertiary all but vanished on the sidebar's material
             toolTip = nil
         }
         label.font = node.kind == .note
