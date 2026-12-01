@@ -438,14 +438,15 @@ final class EditorTextView: NSTextView {
 
     /// Always plain text. A single URL pasted over a selection (outside code) makes a link; a bitmap
     /// (with no text alongside) is saved next to the document and inserted as an image.
+    /// The text is inserted directly rather than through AppKit's pasteAsPlainText.
     override func paste(_ sender: Any?) {
-        guard isEditable else { return }
+        guard isEditable else { NSSound.beep(); return }
         let pasteboard = NSPasteboard.general
         if let text = pasteboard.string(forType: .string) {
             if let edit = linkEditForPaste(text) {
                 applyUndoable(edit)
             } else {
-                pasteAsPlainText(sender)
+                insertSnippet(text, replacing: selectedRange())
             }
             return
         }
@@ -462,12 +463,23 @@ final class EditorTextView: NSTextView {
             }
             return
         }
-        pasteAsPlainText(sender)
+        NSSound.beep()
     }
 
-    override func pasteAsRichText(_ sender: Any?) { pasteAsPlainText(sender) }
+    override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    override func pasteAsRichText(_ sender: Any?) { paste(sender) }
 
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string, .png, .tiff] }
+
+    /// Paste items are enabled when the editor is editable and the pasteboard holds text or a bitmap.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        switch item.action {
+        case #selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:)):
+            return isEditable && NSPasteboard.general.availableType(from: [.string, .png, .tiff]) != nil
+        default:
+            return super.validateUserInterfaceItem(item)
+        }
+    }
 
     private func linkEditForPaste(_ pasted: String) -> TextEdit? {
         let sel = selectedRange()
@@ -477,9 +489,12 @@ final class EditorTextView: NSTextView {
     }
 
     /// Inserts `markdown` at `range` and puts the cursor after it, as one undo step.
+    /// Scrolls the cursor into view afterwards, as AppKit's own paste does: a long paste near the bottom
+    /// would otherwise leave the cursor off screen.
     private func insertSnippet(_ markdown: String, replacing range: NSRange) {
         applyUndoable(TextEdit(range: range, replacement: markdown,
                                selection: NSRange(location: range.location + markdown.utf16.count, length: 0)))
+        scrollRangeToVisible(selectedRange())
     }
 
     // MARK: Drop
