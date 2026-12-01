@@ -1052,7 +1052,8 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
 - **Tested in the app** (2026-12-01, a test copy on a scratch tree, with real clicks and keys):
   - Clicking a file row, and Return on a row reached with the arrow keys, open it in a new tab with the root.
   - The root bar menu goes up a level without adding a recent root.
-  - The context menu: Copy Path copies the path, Set as Root records a recent root.
+  - The context menu: Copy Path copies the path, Set as Root records a recent root, and Reveal in Finder
+    works (checked by the user).
   - Open Folder… works as a sheet and, with no window open, makes an untitled document with the root.
   - Quick Open searches the window's root.
   - A recent root is picked for a file opened from Finder.
@@ -1063,7 +1064,6 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
   "No Markdown files" note was nearly invisible in `tertiaryLabelColor` and is now `secondaryLabelColor`.
 - **Still open:**
   - VoiceOver: the tree is an outline named "Files" with a labelled row per item, but nobody has listened to it.
-  - Reveal in Finder wasn't clicked.
 
 ### 12.8 Order of work and open questions
 
