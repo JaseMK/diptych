@@ -20,6 +20,11 @@ struct DiptychCommands: Commands {
     }
 
     var body: some Commands {
+        // Diptych ▸ Check for Updates… (UpdateChecker.swift): only when chosen, never automatic.
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { UpdateChecker.shared.check() }
+        }
+
         // File ▸ Quick Open… (QuickOpen/QuickOpenController.swift)
         CommandGroup(after: .newItem) {
             Button("Quick Open…") { QuickOpenController.shared.show() }
