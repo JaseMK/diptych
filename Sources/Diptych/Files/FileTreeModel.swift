@@ -176,6 +176,12 @@ final class FileTree: ObservableObject {
             // Folders that went away are no longer expanded.
             let gone = Set(old.keys).subtracting(listing.entries.map(\.name))
             for name in gone { if let child = old[name] { forgetExpansion(below: child) } }
+            // Folders still marked expanded (the root or a folder came back, or listing failed once) are
+            // listed now, or they would show expanded and empty.
+            for child in node.children ?? [] where child.isExpandable && child.children == nil && !child.isLoading
+                && expanded.contains(child.url.path) {
+                load(child)
+            }
         case .failure(let error):
             node.error = error.localizedDescription
             node.children = nil

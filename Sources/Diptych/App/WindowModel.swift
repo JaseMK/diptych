@@ -70,6 +70,17 @@ final class WindowModel: ObservableObject {
         FolderRoots.shared.register(self)
     }
 
+    /// The Files tree for this window's root. Held here, not only by the tree view, so switching to the
+    /// Outline tab keeps its expansion and its file-system watching for the session (PLAN.md §12.3).
+    private var heldFileTree: FileTree?
+
+    func fileTree(for root: URL) -> FileTree {
+        if let held = heldFileTree, held.root.standardizedFileURL == root.standardizedFileURL { return held }
+        let tree = FileTree.tree(for: root)
+        heldFileTree = tree
+        return tree
+    }
+
     /// Sets this window's Files root (Choose Folder…, Set as Root, going up a level).
     func setFolderRoot(_ url: URL?) {
         guard url?.standardizedFileURL != folderRoot?.standardizedFileURL else { return }
@@ -103,9 +114,17 @@ final class WindowModel: ObservableObject {
         textBinding = text
         // The root handed over by the window that opened this file comes first, then the one this window
         // had last time (restored windows), then the recent roots and the file's folder (PLAN.md §12.2).
-        let inherited = FolderRoots.shared.takePendingRoot(for: fileURL) ?? storedFolderRoot
-        folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: inherited,
-                                           recentRoots: FolderRoots.shared.recentRoots)
+        // A restored root is kept even when it doesn't contain the file (it was chosen with Open Folder…),
+        // as long as it still exists.
+        if let pending = FolderRoots.shared.takePendingRoot(for: fileURL) {
+            folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: pending,
+                                               recentRoots: FolderRoots.shared.recentRoots)
+        } else if let storedFolderRoot, FolderRootPolicy.folderExists(storedFolderRoot) {
+            folderRoot = storedFolderRoot
+        } else {
+            folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: nil,
+                                               recentRoots: FolderRoots.shared.recentRoots)
+        }
         DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
         lastDiskText = fileURL == nil ? nil : text.wrappedValue

@@ -69,8 +69,14 @@ struct FileTreeView: NSViewRepresentable {
         private var token: UUID?
         private var currentFile: URL?
         private var currentNode: FileTree.Node?
-        /// Set while the view expands or collapses rows to match the tree, so the delegate doesn't echo it back.
-        private var syncing = false
+        /// Above zero while the view reloads, expands or collapses rows itself, so the delegate doesn't echo
+        /// AppKit's expand and collapse notifications back into the shared tree.
+        private var syncDepth = 0
+        private func withoutEcho(_ body: () -> Void) {
+            syncDepth += 1
+            defer { syncDepth -= 1 }
+            body()
+        }
 
         func show(_ newTree: FileTree, currentFile file: URL?) {
             if newTree !== tree {
@@ -79,7 +85,7 @@ struct FileTreeView: NSViewRepresentable {
                 token = newTree.observe { [weak self] change in self?.treeChanged(change) }
                 currentNode = nil
                 currentFile = nil
-                outline?.reloadData()
+                withoutEcho { outline?.reloadData() }
                 syncExpansion()
             }
             if file?.standardizedFileURL != currentFile?.standardizedFileURL {
@@ -96,30 +102,54 @@ struct FileTreeView: NSViewRepresentable {
 
         // MARK: Tree changes
 
+        /// Reloads what changed, keeping the user's selection (which may be a row they moved to with the
+        /// arrow keys, not the current file). The current file is only selected again when it is revealed.
         private func treeChanged(_ change: FileTree.Change) {
             guard let outline else { return }
-            switch change {
-            case .all:
-                outline.reloadData()
-                syncExpansion()
-                // The current file may be listed now (first listing) or again (its folder came back).
-                if currentNode == nil || outline.row(forItem: currentNode) < 0 { reveal() }
-            case .folder(let node):
-                guard outline.row(forItem: node) >= 0 else { return }
-                outline.reloadItem(node, reloadChildren: true)
-                syncExpansion()
-                if currentNode == nil, currentFile != nil { reveal() }
-            case .expansion:
-                syncExpansion()
+            let selected = outline.item(atRow: outline.selectedRow) as? FileTree.Node
+            withoutEcho {
+                switch change {
+                case .all:
+                    outline.reloadData()
+                case .folder(let node):
+                    // A folder inside a collapsed one has no row; reload the nearest one that does, so
+                    // AppKit doesn't keep its old children for when it is expanded again.
+                    var target: FileTree.Node? = node
+                    while let item = target, outline.row(forItem: item) < 0 { target = item.parent }
+                    if let target, target !== tree?.rootNode {
+                        outline.reloadItem(target, reloadChildren: true)
+                    } else {
+                        outline.reloadData()
+                    }
+                case .expansion:
+                    break
+                }
             }
-            selectCurrentFile()
+            syncExpansion()
+            if let selected, outline.row(forItem: selected) >= 0, outline.item(atRow: outline.selectedRow) as? FileTree.Node !== selected {
+                outline.selectRowIndexes([outline.row(forItem: selected)], byExtendingSelection: false)
+            }
+            // Reveal again only when the current file dropped out of the tree (its folder was re-listed without
+            // it, or went), or the whole root was listed again (it may have come back). Not when it is merely in
+            // a folder the user collapsed, and not on every change when it isn't in the tree at all (a .txt file).
+            guard currentFile != nil else { return }
+            if let node = currentNode, !isListed(node) {
+                reveal()
+            } else if currentNode == nil, case .all = change {
+                reveal()
+            }
+        }
+
+        private func isListed(_ node: FileTree.Node?) -> Bool {
+            guard let node, let parent = node.parent else { return false }
+            return parent.children?.contains { $0 === node } == true && (parent === tree?.rootNode || isListed(parent))
         }
 
         /// Expands and collapses rows to match the tree's shared expansion state.
         private func syncExpansion() {
             guard let outline, let tree else { return }
-            syncing = true
-            defer { syncing = false }
+            syncDepth += 1
+            defer { syncDepth -= 1 }
             func sync(_ rows: [FileTree.Node]) {
                 for node in rows where node.isExpandable {
                     if tree.isExpanded(node) {
@@ -210,12 +240,12 @@ struct FileTreeView: NSViewRepresentable {
         // MARK: Delegate
 
         func outlineViewItemDidExpand(_ notification: Notification) {
-            guard !syncing, let node = notification.userInfo?["NSObject"] as? FileTree.Node else { return }
+            guard syncDepth == 0, let node = notification.userInfo?["NSObject"] as? FileTree.Node else { return }
             tree?.setExpanded(node, true)
         }
 
         func outlineViewItemDidCollapse(_ notification: Notification) {
-            guard !syncing, let node = notification.userInfo?["NSObject"] as? FileTree.Node else { return }
+            guard syncDepth == 0, let node = notification.userInfo?["NSObject"] as? FileTree.Node else { return }
             tree?.setExpanded(node, false)
         }
 
@@ -284,7 +314,8 @@ final class FileOutlineView: NSOutlineView {
     var onReturn: (() -> Void)?
 
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+        // Only real modifiers count: keypad Enter carries .numericPad (and fn-Return .function), Caps Lock .capsLock.
+        if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]) {
             onReturn?()
         } else {
             super.keyDown(with: event)

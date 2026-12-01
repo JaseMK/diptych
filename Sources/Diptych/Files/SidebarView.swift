@@ -48,7 +48,7 @@ struct FilesSidebar: View {
                 VStack(spacing: 0) {
                     RootBar(root: root, model: model)
                     Divider()
-                    FileTreeContainer(tree: FileTree.tree(for: root), model: model)
+                    FileTreeContainer(tree: model.fileTree(for: root), model: model)
                 }
             } else {
                 EmptyFolderMessage(title: "No folder",
@@ -116,7 +116,8 @@ private struct RootBar: View {
             if !enclosing.isEmpty {
                 Section("Enclosing Folders") {
                     ForEach(enclosing, id: \.path) { folder in
-                        Button(Self.displayName(folder)) { FolderRoots.shared.setRoot(folder, for: model) }
+                        // Going up is browsing, not choosing: it isn't added to the recent roots (§12.2).
+                        Button(Self.displayName(folder)) { model.setFolderRoot(folder) }
                     }
                 }
             }

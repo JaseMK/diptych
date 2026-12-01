@@ -31,10 +31,13 @@ final class FolderRoots {
     /// file is inside it. A file that's already open has its window or tab brought forward.
     func open(_ url: URL, from root: URL?) {
         let url = url.resolvingSymlinksInPath()
-        if let root { pending[Self.key(url)] = (root, Date()) }
+        let key = Self.key(url)
+        if let root { pending[key] = (root, Date()) }
         Task { @MainActor in
             do {
-                let (document, _) = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
+                let (document, wasOpen) = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
+                // No new window took the root: don't leave it for the next time the file opens.
+                if wasOpen { self.pending[key] = nil }
                 document.showWindows()
             } catch {
                 let nsError = error as NSError
