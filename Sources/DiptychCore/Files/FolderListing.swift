@@ -50,11 +50,52 @@ public struct FolderListing: Sendable, Equatable {
 
     /// Lists `folder`. Throws the file system's error when the folder itself can't be read.
     public static func list(_ folder: URL, maxEntries: Int = defaultMaxEntries) throws -> FolderListing {
-        fatalError("FolderListing.list: implemented by the DiptychCore workstream (PLAN.md §12.5)")
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .isHiddenKey, .isRegularFileKey]
+        let urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
+                                                               options: [.skipsHiddenFiles])
+        let keySet = Set(keys)
+        var folders: [Entry] = []
+        var files: [Entry] = []
+
+        for entry in urls {
+            let name = entry.lastPathComponent
+            if name.hasPrefix(".") { continue }
+            guard let values = try? entry.resourceValues(forKeys: keySet) else { continue }
+            if values.isHidden == true { continue }
+            let url = folder.appendingPathComponent(name)
+
+            if values.isSymbolicLink == true {
+                let target = url.resolvingSymlinksInPath()
+                // A broken link has no target values and is left out.
+                guard let targetValues = try? target.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isRegularFileKey])
+                else { continue }
+                if targetValues.isDirectory == true {
+                    if targetValues.isPackage == true || FolderScanner.isSkippedFolder(named: name) { continue }
+                    folders.append(Entry(url: url, name: name, kind: .symlinkedFolder, openURL: url))
+                } else if targetValues.isRegularFile == true, SchemeURL.isMarkdownFile(url) {
+                    files.append(Entry(url: url, name: name, kind: .file, openURL: target))
+                }
+            } else if values.isDirectory == true {
+                if values.isPackage == true || FolderScanner.isSkippedFolder(named: name) { continue }
+                folders.append(Entry(url: url, name: name, kind: .folder, openURL: url))
+            } else if values.isRegularFile == true, SchemeURL.isMarkdownFile(url) {
+                files.append(Entry(url: url, name: name, kind: .file, openURL: url))
+            }
+        }
+
+        folders.sort { finderOrder($0.name, $1.name) }
+        files.sort { finderOrder($0.name, $1.name) }
+        let all = folders + files
+        let limit = max(0, maxEntries)
+        return FolderListing(entries: Array(all.prefix(limit)), omittedCount: max(0, all.count - limit))
     }
 
     /// Finder order for a group of names (used by `list`; public for tests).
     public static func finderOrder(_ a: String, _ b: String) -> Bool {
-        fatalError("FolderListing.finderOrder: implemented by the DiptychCore workstream (PLAN.md §12.5)")
+        switch a.localizedStandardCompare(b) {
+        case .orderedAscending: return true
+        case .orderedDescending: return false
+        case .orderedSame: return a < b
+        }
     }
 }
