@@ -28,12 +28,37 @@ fi
 [[ -d build/Diptych.app ]] || { echo "install: build/Diptych.app not found (run 'make app')" >&2; exit 1; }
 
 mkdir -p "$DEST"
+APP="$DEST/Diptych.app"
+
+# Check permissions before touching anything. Without admin rights, nothing in /Applications can be
+# deleted or renamed, but an app folder you own can still be updated in place.
+if [[ -e "$APP" ]]; then
+  if [[ ! -d "$APP" || ! -w "$APP" ]] || [[ -n "$(find "$APP" ! -user "$(id -un)" -print -quit 2>/dev/null)" ]]; then
+    echo "install: can't update $APP: you don't have permission to change it, or something in it." >&2
+    echo "install: run the install from an administrator account, or remove the old app first." >&2
+    exit 1
+  fi
+elif [[ ! -w "$DEST" ]]; then
+  echo "install: can't write to $DEST. An administrator needs to install it there." >&2
+  exit 1
+fi
+
 # Quit a running copy so the replacement isn't in use.
-pkill -f "$DEST/Diptych.app/Contents/MacOS/Diptych" 2>/dev/null || true
-rm -rf "$DEST/Diptych.app"
-ditto build/Diptych.app "$DEST/Diptych.app"
-codesign --verify --strict "$DEST/Diptych.app"
-echo "Installed $DEST/Diptych.app"
+pkill -f "$APP/Contents/MacOS/Diptych" 2>/dev/null || true
+# Update the app folder in place rather than deleting it first: deleting fails without write access to
+# DEST (a non-admin account in /Applications) and used to leave an empty app behind.
+mkdir -p "$APP"
+rsync -a --delete build/Diptych.app/ "$APP/"
+codesign --verify --strict "$APP"
+echo "Installed $APP"
+
+# A folder first created by unzipping a download keeps its "downloaded" mark after an update in place,
+# so macOS would block the new build as if it had just been downloaded. Say so rather than clearing it.
+if xattr -p com.apple.quarantine "$APP" >/dev/null 2>&1; then
+  echo "Note: $APP is marked as downloaded from the internet, so macOS will block it on first open."
+  echo "      Use Open Anyway in System Settings > Privacy & Security, or clear the mark with:"
+  echo "      xattr -dr com.apple.quarantine \"$APP\""
+fi
 
 if (( ! CUSTOM )); then
   LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister

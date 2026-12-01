@@ -65,8 +65,9 @@ make dist       # release build zipped as build/Diptych.zip, for a GitHub releas
 make clean
 ```
 
-`scripts/install.sh --system` installs to `/Applications` instead. The app is signed ad hoc, so other
-Macs will show a Gatekeeper warning on first open.
+`scripts/install.sh --system` installs to `/Applications` instead. An existing app is updated in place, so
+this also works from an account that isn't an administrator, as long as you own the app already there. The
+app is signed ad hoc, so other Macs will show a Gatekeeper warning on first open.
 
 ## Make Diptych the default for `.md` files
 
