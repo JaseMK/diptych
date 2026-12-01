@@ -1063,6 +1063,17 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
   changed, so roots chosen in other windows were missing. `FolderRoots` now publishes `recentRoots`. The
   "No Markdown files" note was nearly invisible in `tertiaryLabelColor` and is now `secondaryLabelColor`.
 - **VoiceOver** reads the tree (checked by the user): an outline named "Files" with a labelled row per item.
+- **Edge cases tested in the app** (2026-12-01): renaming the open file (the tree follows); deleting the root
+  ("Can't show this folder", and the tree comes back by itself when the folder does); a folder of 2,100 files
+  (2,000 rows and "100 more not shown", opened in under three seconds); a root on a disk image (expanding,
+  live updates, ejecting while shown does not block the eject).
+- **Fixed after those tests:**
+  - Renaming or moving the root folder with the open file inside it made the root fall back to the file's own
+    folder. `FolderRootPolicy.movedRoot` now works out where the root went (the file's folders below the root
+    must match), `WindowModel.fileURLChanged` follows it, and the recent roots entry is renamed too.
+  - FSEvents says nothing when a volume is ejected, so the tree kept listing files that were gone. `FileTree`
+    now re-lists on `NSWorkspace` unmount and mount notices for the root's volume: ejecting shows "Can't show
+    this folder", and mounting again brings the tree back.
 
 ### 12.8 Order of work and open questions
 
