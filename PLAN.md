@@ -799,6 +799,11 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
 - Remember the outline sidebar's width. (§9)
 - **Signed, notarised build with Sparkle auto-update:** needed before anyone else can install the app without
   a Gatekeeper warning. Requires a paid Apple Developer account. (§9)
+- **Check for Updates…** *(built 2026-12-01, branch `check-updates`)*: in the Diptych menu under About. It asks
+  GitHub's API for the latest release and says whether it's newer, with a button to the release page. Manual only,
+  by the user's choice: no automatic checks, and nothing is downloaded or installed (people install themselves).
+  Version logic and reading GitHub's reply in `DiptychCore/Updates/UpdateCheck.swift` (tested); the menu item and
+  alerts in `UpdateChecker.swift`. Sparkle, above, would replace it if updates are ever installed for people.
 
 ### 10.6 Suggested order
 1. ~~Tabs and Quick Open (10.2)~~ done. Open Folder is next: §12.
