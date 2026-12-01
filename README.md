@@ -71,15 +71,16 @@ make test       # swift test, plus node --test Tests/js when JS tests exist
 make app        # build/Diptych.app (debug, ad-hoc signed)
 make release    # build/Diptych.app (release)
 make run        # build the app and open Fixtures/showcase.md
-make install    # release build into ~/Applications and register with LaunchServices
+make install    # release build into /Applications and register with LaunchServices
 make icon       # regenerate App/AppIcon.icns from scripts/make-icon.swift
 make dist       # release build zipped as build/Diptych.zip, for a GitHub release
 make clean
 ```
 
-`scripts/install.sh --system` installs to `/Applications` instead. An existing app is updated in place, so
-this also works from an account that isn't an administrator, as long as you own the app already there. The
-app is signed ad hoc, so other Macs will show a Gatekeeper warning on first open.
+`make install` runs `scripts/install.sh --system`. An existing app is updated in place, so this also works
+from an account that isn't an administrator, as long as you own the app already there. To install into
+`~/Applications` instead, run `scripts/install.sh` with no options. The app is signed ad hoc, so other Macs
+will show a Gatekeeper warning on first open.
 
 ## Make Diptych the default for `.md` files
 

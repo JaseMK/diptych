@@ -26,7 +26,7 @@ run: app
 	open -a "$(CURDIR)/build/Diptych.app" Fixtures/showcase.md
 
 install:
-	scripts/install.sh
+	scripts/install.sh --system
 
 icon:
 	swift scripts/make-icon.swift
