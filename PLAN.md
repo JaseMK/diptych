@@ -1062,8 +1062,7 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
 - **Fixed after testing:** the root bar's Recent Folders section was only rebuilt when that window's root
   changed, so roots chosen in other windows were missing. `FolderRoots` now publishes `recentRoots`. The
   "No Markdown files" note was nearly invisible in `tertiaryLabelColor` and is now `secondaryLabelColor`.
-- **Still open:**
-  - VoiceOver: the tree is an outline named "Files" with a labelled row per item, but nobody has listened to it.
+- **VoiceOver** reads the tree (checked by the user): an outline named "Files" with a labelled row per item.
 
 ### 12.8 Order of work and open questions
 
