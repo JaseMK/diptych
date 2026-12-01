@@ -755,7 +755,7 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
   Pure logic in `DiptychCore/Windows/TabbingPolicy.swift`. Not tested in the app: dragging a tab out, and a
   Finder double-click at cold launch.
 - **Open Folder:** an optional file-tree sidebar for the folder around the current file. It is not a vault
-  and is never required.
+  and is never required. Designed in §12 (version 1.5).
 - **Quick Open (⇧⌘O):** ✅ done (merged 2026-11-26). Fuzzy-finds Markdown files in the front document's
   folder tree plus Recent Documents. Matching, scanning and ranking are in `DiptychCore/QuickOpen/`, the panel
   in `Sources/Diptych/QuickOpen/`. The scanner takes any root folder, so Open Folder can reuse it.
@@ -801,7 +801,7 @@ Recorded 2026-11-25. Five areas that would put Diptych level with MarkEdit, Typo
   a Gatekeeper warning. Requires a paid Apple Developer account. (§9)
 
 ### 10.6 Suggested order
-1. ~~Tabs and Quick Open (10.2)~~ done. Open Folder is still to do.
+1. ~~Tabs and Quick Open (10.2)~~ done. Open Folder is next: §12.
 2. ~~Find in the preview (10.3)~~ done. Find and Replace is still to do.
 3. Writing comfort (10.4), with inline rendering last.
 4. Quick Look and the `diptych` command (10.1), after the Xcode decision.
@@ -923,3 +923,126 @@ Added 2026-11-30 at the user's request. Three sample user styles ship in `Resour
   overwritten, and a sample the user deletes is not copied again: the offered names are kept in
   `offeredSampleStyles`. Logic in `StyleCatalog.samplesToInstall`, tested.
 - The palettes' MIT notices are in `THIRD-PARTY-NOTICES.md` and in each file's header.
+
+## 12. Version 1.5: Files sidebar
+
+Recorded 2026-12-01. The Open Folder item from §10.2: a file tree in the left panel, which becomes two tabs
+(Outline and Files). It is a view of the folder around the current file, not a vault: nothing is required,
+nothing is written into the folder, and every feature works without it.
+
+### 12.1 The panel and its tabs
+
+- **Header:** the "Outline" caption at the top of the panel is replaced by a two-segment icon control:
+  Outline (`list.bullet.indent`) and Files (`folder`), with tooltips. Below it is the chosen view. The Outline
+  view is unchanged.
+- **One choice for the whole app,** stored as `sidebarTab` (`"outline"` or `"files"`, default `"outline"`), like
+  `showOutline`. Each tab is its own window with its own panel, so a per-window choice would make the panel
+  jump between Outline and Files when switching tabs.
+- **One width for both tabs:** the existing `outlineWidth` and its range (140–420, default 220). Long names
+  are truncated in the middle and show in full in a tooltip.
+- **View menu:** "Show Outline / Hide Outline" (⌃⌘S) becomes **Show Sidebar / Hide Sidebar**, with the same
+  shortcut and the same `showOutline` key (no migration). Two new items, **Outline** (⌃⌘1) and **Files**
+  (⌃⌘2), show the panel on that tab. ⌘1–3 are the view modes and ⌥⌘1–6 the heading levels; ⌃⌘1 and ⌃⌘2 are free.
+
+### 12.2 The root folder
+
+Each window has a root folder. A new window picks it in this order:
+
+1. **Inherited:** a file opened from another window (Files tree, Quick Open, a relative `.md` link in the
+   preview) takes that window's root. Clicking `docs/sub/nested.md` in a tree rooted at `docs/` keeps `docs/`.
+2. **A recent root that contains the file:** the deepest one, from `recentFolderRoots` (the last 10 roots the
+   user chose with Choose Folder… or Set as Root, newest first).
+3. **The file's own folder.**
+
+An untitled document has no root: the Files tab shows "No folder" and a **Choose Folder…** button.
+
+- **Handing over the root:** the opener records `pendingRoot[fileURL] = root` before calling
+  `NSDocumentController.openDocument`; the new window takes it in `attach`. If the file was already open, its
+  tab is brought forward and keeps its own root.
+- **Kept per window** in `@SceneStorage("folderRoot")` (a path; the app is not sandboxed), so restored windows
+  keep their roots. A root that no longer exists falls back to rule 2 or 3.
+- **Changing it:** the root bar at the top of the Files tab shows the folder's name. Clicking it opens a
+  menu: the enclosing folders up to the volume (to go up), the recent roots, and **Choose Folder…**. A folder's
+  context menu in the tree has **Set as Root**.
+- **File ▸ Open Folder…** (⌥⌘O, free) chooses a folder, sets it as the front window's root and shows the Files
+  tab. With no document window open it opens a new untitled document with that root (see §12.7).
+- **Quick Open uses the root:** `QuickOpenController.frontWindowAndFolder()` prefers the front window's root
+  over the document's folder, so ⇧⌘O searches what the tree shows. Find in Folder (§10.3) will do the same.
+
+### 12.3 The tree
+
+- **What it lists:** folders and Markdown files (`SchemeURL.isMarkdownFile`). Hidden items, packages and the
+  folders `FolderScanner.isSkippedFolder` skips (`.git`, `node_modules`, `.build`, `build`, `DerivedData`) are
+  left out. Symlinked files are listed; symlinked folders are shown but never expanded (no loops). Folders
+  come first, then files, both in Finder order (`localizedStandardCompare`).
+- **Loaded lazily:** a folder is listed when it is first expanded, on a background queue, never by walking the
+  whole root. A folder with no Markdown files still shows; expanded, it says "No Markdown files". More than
+  2,000 entries in one folder: the first 2,000 are shown and a last row says how many were left out.
+- **Built on `NSOutlineView`** (in an `NSViewRepresentable`), not SwiftUI `List`/`OutlineGroup`. It loads
+  children lazily by design, and gives arrow-key navigation, type-to-select, ⌥-click to expand a whole
+  branch and Return to open, for free. It also avoids `@State`, which needs a SwiftUI macro plugin that
+  Command Line Tools lacks (see `ContentView`).
+- **Opening:** a single click on a file opens it, like the Outline. It follows "Open documents in tabs", and
+  a file that's already open has its tab brought forward. Folders expand and collapse on click.
+- **The current file** is highlighted, and its enclosing folders are expanded when the window opens, when the
+  root changes and when the file is renamed. The row is scrolled into view.
+- **Context menu:** Open, Reveal in Finder, Copy Path; for folders also Set as Root.
+- **Expansion state is shared by all windows with the same root,** in memory for the session: switching
+  tabs shows the same tree. It is not saved across launches; the current file's folders are expanded again.
+- **Errors:** a root that can't be read (missing, no permission, a declined privacy prompt for Desktop,
+  Documents or a removable volume) shows its error and Choose Folder… in place of the tree. As Quick Open
+  notes, a privacy prompt can block the listing thread until answered, so listing never runs on the main thread.
+
+### 12.4 Live updates
+
+- **One FSEvents stream per root,** shared by every window with that root and stopped when the last one
+  goes (reference-counted). Latency 0.3 s, file-level events off: an event for a folder re-lists that folder
+  only if it has been loaded, and the tree updates in place, keeping selection and expansion.
+- A root that is deleted or renamed shows the error state. The open documents are not affected (their own
+  `FileWatcher` handles their files).
+- FSEvents is in CoreServices, so it needs nothing beyond Command Line Tools.
+
+### 12.5 Pure logic in DiptychCore (tested)
+
+- `Files/FolderListing.swift`: what one folder lists and in what order (filter and sort rules above, the
+  2,000-entry cap). Tested against temporary folders, like `QuickOpenScannerTests`.
+- `Files/FolderRootPolicy.swift`: picking a new window's root (inherited / deepest recent root / the file's
+  folder), updating `recentFolderRoots` (newest first, no duplicates, at most 10, paths compared after
+  resolving symlinks), and the chain of folders from the root down to the current file for revealing it.
+- Tests: `FilesListingTests.swift`, `FilesRootPolicyTests.swift`.
+
+### 12.6 Files
+
+| Path | Change |
+|---|---|
+| `DiptychCore/Files/FolderListing.swift`, `FolderRootPolicy.swift` | new |
+| `Sources/Diptych/Files/SidebarView.swift` | new: header control, hosts Outline or Files |
+| `Sources/Diptych/Files/FileTreeView.swift` | new: `NSOutlineView` wrapper, root bar, context menu |
+| `Sources/Diptych/Files/FileTreeModel.swift` | new: per-root nodes and expansion, shared across windows; background listing |
+| `Sources/Diptych/Files/FolderEvents.swift` | new: reference-counted FSEvents stream per root |
+| `ContentView.swift` | sidebar column shows `SidebarView`; root in `@SceneStorage` |
+| `DocumentInfo.swift` | `OutlineSidebar` loses its caption header (moved to `SidebarView`) |
+| `WindowModel.swift` | the window's root; takes `pendingRoot` in `attach` |
+| `Commands.swift` | Show Sidebar, Outline ⌃⌘1, Files ⌃⌘2, Open Folder… ⌥⌘O |
+| `Preferences.swift` | `sidebarTab`, `recentFolderRoots` |
+| `QuickOpenController.swift`, `PreviewController.swift` | record `pendingRoot` before opening; Quick Open searches the root |
+| `PLAN.md`, `CHANGELOG.md`, `README.md`, `docs/`, version number | lead |
+
+### 12.7 Order of work and open questions
+
+1. DiptychCore listing and root policy, with tests.
+2. The panel's tabs and View menu items, with the Files tab empty.
+3. The tree: listing, opening, highlighting the current file, context menu.
+4. Roots: inheriting, recent roots, the root bar, Open Folder…, Quick Open using the root.
+5. FSEvents updates.
+6. Test in the app (the test copy with its own bundle id): tabs, restored windows, a large folder, a root on
+   an external volume, renaming the open file, deleting the root, VoiceOver on the tree.
+
+Open questions, decided as above unless the user says otherwise:
+
+- **Open Folder… with no window open:** a new untitled document is the simplest way to have a window to
+  show the tree in. The alternative is to open the folder's `README.md` or `index.md` when there is one.
+- **Only Markdown files:** images and other files are left out to keep the tree focused. Showing them dimmed
+  (and opening them in their default app) could come later.
+- **Single click opens:** matches the Outline, but opens a tab per click while browsing. Double click is the
+  alternative if that feels busy.
