@@ -55,28 +55,35 @@
 
     <section class="carousel" aria-roledescription="carousel" aria-label="Screenshots of Diptych">
       <div class="carousel__frame">
-        <figure class="slide is-active" role="group" aria-roledescription="slide" aria-label="1 of 4" data-caption="Split view: the Markdown source on the left and the rendered page on the right, with three files open as tabs.">
+        <figure class="slide is-active" role="group" aria-roledescription="slide" aria-label="1 of 5" data-caption="Split view: the Markdown source on the left and the rendered page on the right, with three files open as tabs.">
           <picture>
             <source srcset="assets/screens/split-dark.jpg" media="(prefers-color-scheme: dark)">
             <img src="assets/screens/split-light.jpg" width="1100" height="760"
                  alt="Diptych in Split view with three tabs open. The Markdown for a sourdough recipe is on the left, and the rendered recipe, with an ingredients table, is on the right.">
           </picture>
         </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 4" data-caption="The outline sidebar lists the document's headings. Click one to jump to it in both panes." aria-hidden="true">
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="2 of 5" data-caption="The outline sidebar lists the document's headings. Click one to jump to it in both panes." aria-hidden="true">
           <picture>
             <source srcset="assets/screens/outline-dark.jpg" media="(prefers-color-scheme: dark)">
             <img src="assets/screens/outline-light.jpg" width="1100" height="760" loading="lazy"
                  alt="Diptych in Split view with the outline sidebar open, listing the recipe's headings: Ingredients, Method, Timeline, Baking and Next time.">
           </picture>
         </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 4" data-caption="Editor only, with Markdown syntax colouring." aria-hidden="true">
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="3 of 5" data-caption="The Files sidebar shows the folder around the open file. Click a file to open it as a tab." aria-hidden="true">
+          <picture>
+            <source srcset="assets/screens/files-dark.jpg" media="(prefers-color-scheme: dark)">
+            <img src="assets/screens/files-light.jpg" width="1100" height="760" loading="lazy"
+                 alt="Diptych in Split view with the Files sidebar open on a folder called Notes. The Recipes and Work folders are expanded, and Sourdough.md, the open file, is highlighted.">
+          </picture>
+        </figure>
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 5" data-caption="Editor only, with Markdown syntax colouring." aria-hidden="true">
           <picture>
             <source srcset="assets/screens/editor-dark.jpg" media="(prefers-color-scheme: dark)">
             <img src="assets/screens/editor-light.jpg" width="1100" height="760" loading="lazy"
                  alt="Diptych showing only the editor, with the recipe's Markdown syntax coloured.">
           </picture>
         </figure>
-        <figure class="slide" role="group" aria-roledescription="slide" aria-label="4 of 4" data-caption="Preview only, for reading, with the outline beside it." aria-hidden="true">
+        <figure class="slide" role="group" aria-roledescription="slide" aria-label="5 of 5" data-caption="Preview only, for reading, with the outline beside it." aria-hidden="true">
           <picture>
             <source srcset="assets/screens/preview-dark.jpg" media="(prefers-color-scheme: dark)">
             <img src="assets/screens/preview-light.jpg" width="1100" height="760" loading="lazy"
@@ -90,8 +97,9 @@
         <div class="carousel__dots">
           <button type="button" data-slide="0" aria-current="true">Split view</button>
           <button type="button" data-slide="1">Outline</button>
-          <button type="button" data-slide="2">Editor only</button>
-          <button type="button" data-slide="3">Preview only</button>
+          <button type="button" data-slide="2">Files</button>
+          <button type="button" data-slide="3">Editor only</button>
+          <button type="button" data-slide="4">Preview only</button>
         </div>
       </div>
     </section>

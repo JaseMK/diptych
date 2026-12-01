@@ -1075,7 +1075,7 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
     now re-lists on `NSWorkspace` unmount and mount notices for the root's volume: ejecting shows "Can't show
     this folder", and mounting again brings the tree back.
 
-### 12.8 Order of work and open questions
+### 12.8 Order of work and decisions
 
 1. DiptychCore listing and root policy, with tests.
 2. The panel's tabs and View menu items, with the Files tab empty.
@@ -1085,7 +1085,7 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
 6. Test in the app (the test copy with its own bundle id): tabs, restored windows, a large folder, a root on
    an external volume, renaming the open file, deleting the root, VoiceOver on the tree.
 
-Open questions, decided as above unless the user says otherwise:
+Decisions (settled by the user on 2026-12-01, after using the sidebar: keep all three as built):
 
 - **Open Folder… with no window open:** a new untitled document is the simplest way to have a window to
   show the tree in. The alternative is to open the folder's `README.md` or `index.md` when there is one.
