@@ -68,6 +68,28 @@ public enum FolderRootPolicy {
         return chain
     }
 
+    /// Where `root` went when the open file inside it moved from `oldFile` to `newFile` and `root` itself is
+    /// gone, i.e. the root folder (or a folder above it) was renamed or moved with the file in it. The file's
+    /// folders below the root must be the same at the new place (its own name may change too); the new root is
+    /// `newFile` minus those folders and its name. Nil when `oldFile` wasn't inside `root`, or the folders
+    /// below the root don't match.
+    public static func movedRoot(_ root: URL, file oldFile: URL, movedTo newFile: URL) -> URL? {
+        let rootParts = components(root)
+        let oldParts = components(oldFile)
+        guard isPrefix(rootParts, of: oldParts), oldParts.count > rootParts.count else { return nil }
+        let foldersBelowRoot = Array(oldParts[rootParts.count..<(oldParts.count - 1)])
+        let newFolders = Array(components(newFile).dropLast())
+        // `newFolders` starts with "/", which is never a useful root: leave at least one real folder above.
+        guard newFolders.count > foldersBelowRoot.count + 1,
+              Array(newFolders.suffix(foldersBelowRoot.count)) == foldersBelowRoot else { return nil }
+        var moved = newFile.deletingLastPathComponent()
+        for _ in foldersBelowRoot { moved = moved.deletingLastPathComponent() }
+        return moved
+    }
+
+    /// Whether `a` and `b` name the same folder (after resolving symlinks and `/private`).
+    public static func sameFolder(_ a: URL, _ b: URL) -> Bool { components(a) == components(b) }
+
     /// The folders enclosing `root`, nearest first, up to and including `/`. Empty for `/` itself. Used by
     /// the root bar's menu to go up.
     public static func enclosingFolders(of root: URL) -> [URL] {

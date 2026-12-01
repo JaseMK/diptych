@@ -1,6 +1,6 @@
 // The Files sidebar's tree for one root folder (PLAN.md §12.3, §12.4). One FileTree per root, shared by
 // every window showing that root, so expansion is the same in each tab and each folder is listed once.
-import Foundation
+import AppKit
 import Combine
 import DiptychCore
 
@@ -61,6 +61,7 @@ final class FileTree: ObservableObject {
 
     private var observers: [UUID: (Change) -> Void] = [:]
     private var subscription: FolderEvents.Subscription?
+    private var volumeObservers: [NSObjectProtocol] = []
     private var loadWaiters: [ObjectIdentifier: [() -> Void]] = [:]
 
     private init(root: URL) {
@@ -71,10 +72,29 @@ final class FileTree: ObservableObject {
         subscription = FolderEvents.shared.subscribe(root: root) { [weak self] change in
             self?.filesChanged(change)
         }
+        observeVolumes()
         load(rootNode)
     }
 
-    isolated deinit { subscription?.cancel() }
+    isolated deinit {
+        subscription?.cancel()
+        for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    }
+
+    /// FSEvents says nothing when the root's volume is ejected, so the tree would keep showing files that are
+    /// gone. Re-list everything when that volume goes (showing "Can't show this folder") or comes back.
+    private func observeVolumes() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didUnmountNotification, NSWorkspace.didMountNotification] {
+            volumeObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL
+                MainActor.assumeIsolated {
+                    guard let self, let volume, FolderRootPolicy.contains(volume, self.root) else { return }
+                    self.reloadAll()
+                }
+            })
+        }
+    }
 
     // MARK: Sharing
 

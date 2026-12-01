@@ -81,6 +81,15 @@ final class FolderRoots: ObservableObject {
         recentRoots = updated
     }
 
+    /// A recent root was renamed or moved (seen through a window whose file was inside it): keep its place in
+    /// the list under the new name.
+    func recentRootMoved(from old: URL, to new: URL) {
+        guard recentRoots.contains(where: { FolderRootPolicy.sameFolder($0, old) }) else { return }
+        let updated = recentRoots.map { FolderRootPolicy.sameFolder($0, old) ? new : $0 }
+        UserDefaults.standard.set(updated.map(\.path), forKey: Preferences.recentFolderRoots)
+        recentRoots = updated
+    }
+
     /// The user set `root` for `model`'s window (Set as Root, the root bar's menu).
     func setRoot(_ root: URL, for model: WindowModel) {
         noteChosen(root)

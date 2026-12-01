@@ -176,4 +176,44 @@ struct FilesRootPolicyTests {
     @Test func enclosingFoldersOfTheVolumeRootIsEmpty() {
         #expect(FolderRootPolicy.enclosingFolders(of: url("/")).isEmpty)
     }
+
+    // MARK: movedRoot
+
+    @Test func renamedRootFollowsTheFile() {
+        let moved = FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/a/notes/sub/c.md"),
+                                               movedTo: url("/a/notes-moved/sub/c.md"))
+        #expect(paths(moved) == "/a/notes-moved")
+    }
+
+    @Test func rootMovedWithAFolderAboveItFollowsTheFile() {
+        let moved = FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/a/notes/c.md"),
+                                               movedTo: url("/b/archive/notes/c.md"))
+        #expect(paths(moved) == "/b/archive/notes")
+    }
+
+    @Test func fileRenamedTooStillFollows() {
+        let moved = FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/a/notes/sub/c.md"),
+                                               movedTo: url("/a/renamed/sub/c2.md"))
+        #expect(paths(moved) == "/a/renamed")
+    }
+
+    @Test func foldersBelowTheRootMustMatch() {
+        #expect(FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/a/notes/sub/c.md"),
+                                           movedTo: url("/a/elsewhere/other/c.md")) == nil)
+    }
+
+    @Test func fileThatWasNotInsideTheRootGivesNil() {
+        #expect(FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/b/c.md"), movedTo: url("/x/c.md")) == nil)
+    }
+
+    @Test func fileMovedToTheVolumeRootGivesNil() {
+        // Nothing is left above the file's folders for the root to be.
+        #expect(FolderRootPolicy.movedRoot(url("/a/notes"), file: url("/a/notes/sub/c.md"),
+                                           movedTo: url("/sub/c.md")) == nil)
+    }
+
+    @Test func sameFolderIgnoresTheVarSpelling() {
+        #expect(FolderRootPolicy.sameFolder(url("/var/x/notes"), url("/private/var/x/notes")))
+        #expect(!FolderRootPolicy.sameFolder(url("/a/notes"), url("/a/notes/sub")))
+    }
 }

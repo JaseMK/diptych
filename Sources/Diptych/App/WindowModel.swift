@@ -151,11 +151,19 @@ final class WindowModel: ObservableObject {
     }
 
     func fileURLChanged(_ url: URL?) {
+        let previous = fileURL
         fileURL = url
-        // Saved for the first time, Save As or renamed: keep the root if the file is still inside it.
         if let url {
-            folderRoot = FolderRootPolicy.root(forFile: url, inherited: folderRoot,
-                                               recentRoots: FolderRoots.shared.recentRoots)
+            if let root = folderRoot, let previous, !FolderRootPolicy.folderExists(root),
+               let moved = FolderRootPolicy.movedRoot(root, file: previous, movedTo: url) {
+                // The root folder was renamed or moved with this file in it: follow it (PLAN.md §12.7).
+                FolderRoots.shared.recentRootMoved(from: root, to: moved)
+                folderRoot = moved
+            } else {
+                // Saved for the first time, Save As or renamed: keep the root if the file is still inside it.
+                folderRoot = FolderRootPolicy.root(forFile: url, inherited: folderRoot,
+                                                   recentRoots: FolderRoots.shared.recentRoots)
+            }
         }
         // An untitled document that was just saved: what is on disk is what the editor holds.
         if url != nil, lastDiskText == nil { lastDiskText = editor.text }
