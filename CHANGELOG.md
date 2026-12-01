@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2 (2026-12-01)
+
+- **Fixed: a long paste could leave the cursor off screen.** After pasting text or an image, or dropping a
+  file, the editor scrolls to the cursor.
+
 ## 1.4.1 (2026-12-01)
 
 - **Fixed: pasting into the editor inserted nothing.** Edit ▸ Paste and ⌘V paste text again, including text
