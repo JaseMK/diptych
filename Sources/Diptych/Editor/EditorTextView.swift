@@ -489,9 +489,12 @@ final class EditorTextView: NSTextView {
     }
 
     /// Inserts `markdown` at `range` and puts the cursor after it, as one undo step.
+    /// Scrolls the cursor into view afterwards, as AppKit's own paste does: a long paste near the bottom
+    /// would otherwise leave the cursor off screen.
     private func insertSnippet(_ markdown: String, replacing range: NSRange) {
         applyUndoable(TextEdit(range: range, replacement: markdown,
                                selection: NSRange(location: range.location + markdown.utf16.count, length: 0)))
+        scrollRangeToVisible(selectedRange())
     }
 
     // MARK: Drop
