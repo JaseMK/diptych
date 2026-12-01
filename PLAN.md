@@ -1064,8 +1064,6 @@ their own worktrees against stub contracts, then merged; the UI was reviewed by 
 - **Still open:**
   - VoiceOver: the tree is an outline named "Files" with a labelled row per item, but nobody has listened to it.
   - Reveal in Finder wasn't clicked.
-  - The window moved twice when a file opened as a new tab (once from the tree, once from Finder); probably
-    the tab placement in `WindowTabbing`, not the sidebar. Not reproduced on purpose yet.
 
 ### 12.8 Order of work and open questions
 
