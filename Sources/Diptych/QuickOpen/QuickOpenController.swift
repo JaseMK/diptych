@@ -270,20 +270,9 @@ final class QuickOpenController {
 
     private func open(_ url: URL) {
         dismiss()
-        // The real file, so a file reached through a symlink doesn't open a second window.
-        let url = url.resolvingSymlinksInPath()
-        Task { @MainActor in
-            do {
-                // Already open: NSDocumentController returns that document; showWindows brings its
-                // window (or tab) to the front.
-                let (document, _) = try await NSDocumentController.shared.openDocument(withContentsOf: url, display: true)
-                document.showWindows()
-            } catch {
-                let nsError = error as NSError
-                if nsError.domain == NSCocoaErrorDomain, nsError.code == NSUserCancelledError { return }
-                NSApp.presentError(error)
-            }
-        }
+        // FolderRoots opens the real file (so a symlink doesn't open a second window), brings an open one
+        // forward, and hands the searched root to a new window (PLAN.md §12.2).
+        FolderRoots.shared.open(url, from: catalog.root)
     }
 
     // MARK: - Front document
@@ -295,6 +284,10 @@ final class QuickOpenController {
         let windows = NSApp.orderedWindows.filter { $0 !== panel && $0.isVisible }
         let front = [NSApp.mainWindow, NSApp.keyWindow].compactMap { $0 }.first { $0 !== panel && $0.isVisible }
             ?? windows.first
+        // The Files sidebar's root of the frontmost document window, if it has one (PLAN.md §12.2).
+        if let root = windows.lazy.compactMap({ FolderRoots.shared.model(for: $0)?.folderRoot }).first {
+            return (front, root)
+        }
         let documentURL = windows.lazy.compactMap(Self.documentURL(of:)).first
             ?? NSDocumentController.shared.currentDocument?.fileURL
             ?? NSDocumentController.shared.documents.lazy.compactMap(\.fileURL).first

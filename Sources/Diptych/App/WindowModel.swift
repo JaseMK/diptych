@@ -25,7 +25,11 @@ final class WindowModel: ObservableObject {
     var pendingOutlineWidthSave: DispatchWorkItem?
     var outlineWidthBeforeMinimum: Double?
 
-    private(set) var fileURL: URL?
+    @Published private(set) var fileURL: URL?
+    /// The Files sidebar's root folder (PLAN.md §12.2). Nil for an untitled document with no folder chosen.
+    @Published private(set) var folderRoot: URL?
+    /// The window this model's views are in, once they are in one.
+    var window: NSWindow? { editor.view.window }
     private var findMirrorTimer: Timer?
     private var mirroredFindString: String?
     private var lastKnownText: String?
@@ -63,6 +67,13 @@ final class WindowModel: ObservableObject {
         }
         fileWatcher.onChange = { [weak self] in self?.externalFileChanged() }
         preview.remoteContent.onChange = { [weak self] blocked in self?.hasBlockedRemoteContent = blocked }
+        FolderRoots.shared.register(self)
+    }
+
+    /// Sets this window's Files root (Choose Folder…, Set as Root, going up a level).
+    func setFolderRoot(_ url: URL?) {
+        guard url?.standardizedFileURL != folderRoot?.standardizedFileURL else { return }
+        folderRoot = url
     }
 
     /// View ▸ Load Remote Content: this window only, until it closes.
@@ -88,8 +99,13 @@ final class WindowModel: ObservableObject {
     }
 
     /// Called once when the window appears.
-    func attach(text: Binding<String>, fileURL: URL?) {
+    func attach(text: Binding<String>, fileURL: URL?, storedFolderRoot: URL?) {
         textBinding = text
+        // The root handed over by the window that opened this file comes first, then the one this window
+        // had last time (restored windows), then the recent roots and the file's folder (PLAN.md §12.2).
+        let inherited = FolderRoots.shared.takePendingRoot(for: fileURL) ?? storedFolderRoot
+        folderRoot = FolderRootPolicy.root(forFile: fileURL, inherited: inherited,
+                                           recentRoots: FolderRoots.shared.recentRoots)
         DispatchQueue.main.async { [weak self] in self?.observeUndoManager() }   // the window exists by then
         lastKnownText = text.wrappedValue
         lastDiskText = fileURL == nil ? nil : text.wrappedValue
@@ -117,6 +133,11 @@ final class WindowModel: ObservableObject {
 
     func fileURLChanged(_ url: URL?) {
         fileURL = url
+        // Saved for the first time, Save As or renamed: keep the root if the file is still inside it.
+        if let url {
+            folderRoot = FolderRootPolicy.root(forFile: url, inherited: folderRoot,
+                                               recentRoots: FolderRoots.shared.recentRoots)
+        }
         // An untitled document that was just saved: what is on disk is what the editor holds.
         if url != nil, lastDiskText == nil { lastDiskText = editor.text }
         editor.documentURL = url

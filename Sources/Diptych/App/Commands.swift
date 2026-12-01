@@ -10,14 +10,22 @@ struct DiptychCommands: Commands {
     @AppStorage(Preferences.syncScrolling) private var syncScrolling = Preferences.syncScrollingDefault
     @AppStorage(Preferences.showOutline) private var showOutline = Preferences.showOutlineDefault
     @AppStorage(Preferences.showStatusBar) private var showStatusBar = Preferences.showStatusBarDefault
+    @AppStorage(Preferences.sidebarTab) private var sidebarTab = Preferences.sidebarTabDefault
 
     private var editingDisabled: Bool { model == nil || model?.viewMode == .preview }
+
+    private func showSidebar(_ tab: SidebarTab) {
+        sidebarTab = tab.rawValue
+        showOutline = true
+    }
 
     var body: some Commands {
         // File ▸ Quick Open… (QuickOpen/QuickOpenController.swift)
         CommandGroup(after: .newItem) {
             Button("Quick Open…") { QuickOpenController.shared.show() }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("Open Folder…") { FolderRoots.shared.chooseFolder(for: model) }   // PLAN.md §12.2
+                .keyboardShortcut("o", modifiers: [.command, .option])
         }
 
         // File ▸ Export / Print
@@ -51,8 +59,13 @@ struct DiptychCommands: Commands {
             Button("Load Remote Content") { model?.loadRemoteContent() }   // PLAN.md §11.2
                 .disabled(!(model?.hasBlockedRemoteContent ?? false))
             Divider()
-            Button(showOutline ? "Hide Outline" : "Show Outline") { showOutline.toggle() }
+            // The left panel and its tabs (PLAN.md §12.1).
+            Button(showOutline ? "Hide Sidebar" : "Show Sidebar") { showOutline.toggle() }
                 .keyboardShortcut("s", modifiers: [.control, .command])
+            Button("Outline") { showSidebar(.outline) }
+                .keyboardShortcut("1", modifiers: [.control, .command])
+            Button("Files") { showSidebar(.files) }
+                .keyboardShortcut("2", modifiers: [.control, .command])
             Button(showStatusBar ? "Hide Status Bar" : "Show Status Bar") { showStatusBar.toggle() }
             Divider()
             Button("Bigger") { fontSize = Preferences.clampFontSize(fontSize + 1) }

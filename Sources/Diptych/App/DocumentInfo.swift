@@ -34,13 +34,8 @@ struct OutlineSidebar: View {
     let onSelect: (OutlineEntry) -> Void
 
     var body: some View {
+        // The panel's tabs above this are in SidebarView (PLAN.md §12.1).
         VStack(alignment: .leading, spacing: 0) {
-            Text("Outline")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            Divider()
             if info.outline.isEmpty {
                 Text("No headings")
                     .font(.callout)
