@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1 (2026-12-02)
+
+- **Check for Updates…** in the Diptych menu asks GitHub whether a newer version has been released. If there
+  is one, it offers a link to its release page, where you can download it. Diptych only checks when you choose
+  the menu item, never on its own, and it doesn't download or install anything.
+
 ## 1.5.0 (2026-12-01)
 
 ### New

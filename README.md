@@ -19,6 +19,8 @@ New in 1.5 (see [CHANGELOG.md](CHANGELOG.md)):
   Root on a folder's right-click menu. Files you open from the tree, Quick Open or a link keep the same folder,
   and each window remembers its folder after a relaunch. Quick Open searches that folder too.
 - View ▸ Show/Hide Sidebar (⌃⌘S, was Show/Hide Outline), plus View ▸ Outline (⌃⌘1) and View ▸ Files (⌃⌘2).
+- **Check for Updates…** (1.5.1) in the Diptych menu says whether a newer release is out and links to it. It
+  only checks when you choose it, and never downloads or installs anything.
 
 New in 1.4:
 
