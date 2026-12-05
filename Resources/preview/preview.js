@@ -624,6 +624,80 @@
     return count;
   }
 
+  /** The URLs in CSS text: url(...) values and @import strings (Marp backgrounds and deck styles). */
+  function cssUrls(css) {
+    if (typeof css !== "string" || (css.indexOf("url(") < 0 && css.indexOf("@import") < 0)) return [];
+    const out = [];
+    const re = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')/gi;
+    let m;
+    while ((m = re.exec(css))) {
+      const u = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? "";
+      if (u) out.push(u);
+    }
+    return out;
+  }
+
+  /** The remote (http/https) URLs in CSS text. */
+  function cssRemoteUrls(css) {
+    return cssUrls(css).filter(isRemoteUrl);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Marp slides (issue #4). A document whose front matter says `marp: true` is rendered as a deck by
+  // Marp (vendor/marp/marp.bundle.js, loaded lazily). Everything else is rendered as before.
+  // ---------------------------------------------------------------------------------------------
+
+  /** True when the front matter has a top-level `marp: true` (the only trigger, as in Marp CLI). */
+  function isMarpDeck(src) {
+    const fm = splitFrontMatter(String(src));
+    return fm.front !== null && /^marp[ \t]*:[ \t]*(?:true|True|TRUE)[ \t]*(?:#.*)?\r?$/m.test(fm.front);
+  }
+
+  /** [start, end) source lines of each slide, from the start line of each slide and the line count. */
+  function slideLineRanges(starts, totalLines) {
+    return starts.map((s, i) => [s, i + 1 < starts.length ? starts[i + 1] : Math.max(s + 1, totalLines)]);
+  }
+
+  /** {width, height} of a slide from its <svg viewBox="0 0 W H"> (CSS pixels), or null. */
+  function slideSizeOf(viewBox) {
+    const p = String(viewBox == null ? "" : viewBox).trim().split(/[\s,]+/).map(Number);
+    if (p.length !== 4 || !(p[2] > 0) || !(p[3] > 0)) return null;
+    return { width: p[2], height: p[3] };
+  }
+
+  /**
+   * Build a slide renderer. deps: { Marp, katexFontPath }. Returns { render(markdown) -> {html, css, starts} }
+   * where `starts` holds the 0-based source line where each slide starts. Marp's own defaults are kept
+   * (inline SVG, its HTML allowlist, MathJax), except what would need the network: emoji are native
+   * (not Twemoji images), KaTeX fonts (`math: katex` decks) come from the app, and remote @import rules
+   * (the web fonts of the gaia theme) are removed. The page runs Marp's browser runtime itself.
+   */
+  function createSlideRenderer(deps) {
+    const marp = new deps.Marp({
+      emoji: { shortcode: true, unicode: false },
+      math: { lib: "mathjax", katexFontPath: deps.katexFontPath },
+      script: false,
+    });
+    // Each slide's first line: the separator that opens it (the first slide starts at line 0).
+    marp.markdown.core.ruler.push("diptych_slides", function (state) {
+      const starts = [];
+      for (const t of state.tokens) {
+        if (t.type !== "marpit_slide_open") continue;
+        starts.push(starts.length === 0 ? 0 : (t.map ? t.map[0] : starts[starts.length - 1]));
+      }
+      if (state.env) state.env.diptychSlideStarts = starts;
+    });
+    return {
+      marp,
+      render(markdown) {
+        const env = {};
+        const out = marp.render(String(markdown), env);
+        const css = out.css.replace(/@import\s+(?:url\(\s*)?["']?https?:[^;]*;/gi, "");
+        return { html: out.html, css, starts: env.diptychSlideStarts || [] };
+      },
+    };
+  }
+
   // --- Find in the preview -----------------------------------------------------------------------
   // Pure matching (findInSegments) plus a small DOM layer (createFinder). The DOM layer only needs
   // a document with createTreeWalker/createRange, so Tests/js/find.test.js drives it with a fake.
@@ -1306,7 +1380,8 @@
 
   const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
     monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine,
-    isRemoteUrl, srcsetUrls, remoteUrlsOf, countRemoteContent, isUserStyleFileName, styleInfo, createStyleSwitcher };
+    isRemoteUrl, srcsetUrls, remoteUrlsOf, countRemoteContent, isUserStyleFileName, styleInfo, createStyleSwitcher,
+    cssUrls, cssRemoteUrls, isMarpDeck, slideLineRanges, slideSizeOf, createSlideRenderer };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -1362,6 +1437,19 @@
     if (!purify) return "<pre>" + escapeHtml(html) + "</pre>"; // fail closed
     return purify.sanitize(html, PURIFY_CFG);
   }
+  // Marp slides: the same rules, plus what Marp's output is made of. Each slide is an <svg> holding a
+  // <foreignObject>; Marp's runtime needs is="marp-h1" / is="marp-pre" (auto-scaling) and MathJax
+  // writes <mjx-container>. Marp has already filtered the deck's own HTML through its allowlist.
+  const PURIFY_SLIDES_CFG = Object.assign({}, PURIFY_CFG, {
+    RETURN_DOM_FRAGMENT: true,
+    ADD_TAGS: ["foreignObject"],
+    ADD_ATTR: PURIFY_CFG.ADD_ATTR.concat(["is"]),
+    CUSTOM_ELEMENT_HANDLING: {
+      tagNameCheck: /^(marp|mjx)-/,
+      attributeNameCheck: /^(jax|display|justify|width)$/,
+      allowCustomizedBuiltInElements: true,
+    },
+  });
 
   let renderer = null;
   try {
@@ -1724,6 +1812,123 @@
     width: ["narrow", "medium", "wide", "full"],
     theme: ["auto", "light", "dark", "sepia"],
   };
+
+  // --- Marp slides (lazy; issue #4) ----------------------------------------------------------------
+  // In slide mode #content loses .markdown-body, so Diptych's style, font, width and theme never reach
+  // the slides (every rule of theirs is scoped to .markdown-body); Marp's CSS is scoped to div.marpit.
+  // Each slide's <svg> carries data-line-start/end, so scroll sync and find work as for any block.
+  let slideMode = false;
+  let slideRenderer = null;
+  let marpRuntime = null;
+  let marpLoading = null;
+  let marpStyle = null;
+
+  function loadMarp() {
+    if (window.MarpCore) return Promise.resolve(window.MarpCore);
+    if (!marpLoading) {
+      marpLoading = new Promise(function (resolve, reject) {
+        const s = document.createElement("script");
+        s.src = SCRIPT_BASE + "vendor/marp/marp.bundle.js";
+        s.onload = function () { window.MarpCore ? resolve(window.MarpCore) : reject(new Error("Marp did not initialise.")); };
+        s.onerror = function () { marpLoading = null; reject(new Error("Could not load Marp.")); };
+        document.head.appendChild(s);
+      });
+    }
+    return marpLoading;
+  }
+
+  function setSlideMode(on) {
+    if (on === slideMode) return;
+    slideMode = on;
+    content.classList.toggle("markdown-body", !on);
+    content.classList.toggle("dt-slides", on);
+    if (on) document.documentElement.setAttribute("data-slides", "");
+    else document.documentElement.removeAttribute("data-slides");
+    if (!on && marpStyle) marpStyle.textContent = "";
+    if (on) clearMirrorMarks();
+  }
+
+  /** The deck as a sanitised fragment, with each slide's source lines. Marp must be loaded. */
+  function slides() {
+    if (!slideRenderer) slideRenderer = createSlideRenderer({ Marp: window.MarpCore.Marp, katexFontPath: SCRIPT_BASE + "vendor/katex/fonts/" });
+    if (!purify) throw new Error("The sanitiser did not load.");
+    return slideRenderer;
+  }
+
+  function renderSlides(src) {
+    const out = slides().render(src);
+    if (!marpStyle) {
+      marpStyle = document.createElement("style");
+      marpStyle.id = "dt-marp-style";
+      document.head.appendChild(marpStyle);
+    }
+    marpStyle.textContent = out.css;
+    const node = purify.sanitize(out.html, PURIFY_SLIDES_CFG);
+    const ranges = slideLineRanges(out.starts, countLines(src));
+    node.querySelectorAll("svg[data-marpit-svg]").forEach(function (svg, i) {
+      if (!ranges[i]) return;
+      svg.setAttribute("data-line-start", String(ranges[i][0]));
+      svg.setAttribute("data-line-end", String(ranges[i][1]));
+    });
+    return { node, remote: cssRemoteUrls(out.css).length };
+  }
+
+  /** After the slides are in the page: auto-scaling and the WebKit polyfill (Marp's runtime). */
+  function updateMarpRuntime() {
+    if (!window.MarpCore) return;
+    if (!marpRuntime) marpRuntime = window.MarpCore.browser(content);
+    else marpRuntime.update();
+  }
+
+  /** Inline style attributes that load remote images (Marp backgrounds). */
+  function countRemoteStyles(root) {
+    let count = 0;
+    for (const el of root.querySelectorAll("[style]")) count += cssRemoteUrls(el.getAttribute("style")).length;
+    return count;
+  }
+
+  /** Tell the host the slide size (null when not a deck): PDF and print use it as the paper size. */
+  function reportSlideSize() {
+    const svg = slideMode ? content.querySelector("svg[data-marpit-svg]") : null;
+    const size = svg ? slideSizeOf(svg.getAttribute("viewBox")) : null;
+    post(size ? { type: "slide-size", width: size.width, height: size.height } : { type: "slide-size" });
+  }
+
+
+  /**
+   * Printing a deck: lay the slides out on screen at the printed page's width, so Marp's WebKit polyfill,
+   * which scales each slide from its size on screen, computes the scale the page needs. The paper is the
+   * slide at 0.75 pt per CSS pixel, with no margins, and WebKit lays a printed page out at 1.25 CSS px per
+   * pt (its minimum shrink factor): a 1280 px slide prints 1200 px wide. Resolves once the polyfill has run.
+   */
+  function setSlidePrintLayout(on) {
+    const root = document.documentElement;
+    if (!on) {
+      root.removeAttribute("data-slide-print");
+      root.style.removeProperty("--dt-slide-print-width");
+      return Promise.resolve();
+    }
+    const svg = content.querySelector("svg[data-marpit-svg]");
+    const size = svg ? slideSizeOf(svg.getAttribute("viewBox")) : null;
+    if (!size) return Promise.resolve();
+    root.style.setProperty("--dt-slide-print-width", (size.width * 0.75 * 1.25) + "px");  
+    root.setAttribute("data-slide-print", "");
+    if (marpRuntime) marpRuntime.update();
+    const frames = new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+    return Promise.race([frames, new Promise(function (r) { setTimeout(r, 300); })]);
+  }
+
+  /** Printing: wait (at most timeoutMs) for the slides' background images, which are CSS, not <img>. */
+  function slideBackgroundsLoaded(timeoutMs) {
+    const urls = new Set();
+    for (const el of content.querySelectorAll("[style]")) for (const u of cssUrls(el.getAttribute("style"))) urls.add(u);
+    if (urls.size === 0) return Promise.resolve(true);
+    const all = Promise.all(Array.from(urls, function (u) {
+      return new Promise(function (resolve) { const i = new Image(); i.onload = i.onerror = resolve; i.src = u; });
+    }));
+    return Promise.race([all, new Promise(function (r) { setTimeout(r, timeoutMs); })]);
+  }
+
   // The style (PLAN.md 11.1): data-style on <html> and, for a user style, its <link>.
   const styles = createStyleSwitcher({ document, onLayoutChange: function () { layoutChanged(); } });
   function applyReadingSettings(s) {
@@ -1740,6 +1945,7 @@
 
   // --- Public API ------------------------------------------------------------------------------
   let lastMarkdown = null;
+  let pendingDeck = null; // the latest deck to render once Marp has loaded
 
   /** Programmatic scroll to a source line (never posts a scroll message). */
   function applyScrollToLine(l) {
@@ -1978,7 +2184,7 @@
   /** Draw the editor's selection (mirrorRequest) on the current DOM. */
   function paintMirror() {
     clearMirrorMarks();
-    if (!mirrorRequest) return;
+    if (!mirrorRequest || slideMode) return; // slides: no mirrored selection (text is laid out by Marp)
     // The page's own selection would compete with the mirror; drop it (the editor is the active pane).
     const sel = window.getSelection && window.getSelection();
     // Its selectionchange is not reported: an empty selection never is. A selection whose report is
@@ -2052,6 +2258,7 @@
 
   /** The user selected (or clicked) in the page: report it, and stop showing the editor's selection. */
   function reportSelection() {
+    if (slideMode) return; // slides: no mirrored selection
     const sel = window.getSelection && window.getSelection();
     if (!sel || sel.rangeCount === 0) return;
     const range = sel.getRangeAt(0);
@@ -2084,14 +2291,40 @@
         const keepTop = sc.scrollTop;
         if (markdown !== lastMarkdown) {
           const src = String(markdown == null ? "" : markdown);
-          let node = renderer.renderBody(src, { fragment: true });
-          if (typeof node === "string") { // no DOMPurify fragment support: parse once via template
-            const tpl = document.createElement("template");
-            tpl.innerHTML = node;
-            node = tpl.content;
+          const deck = isMarpDeck(src);
+          if (deck && !window.MarpCore) {
+            // First deck in this page: load Marp, then render again. The page keeps what it shows.
+            pendingDeck = markdown;
+            loadMarp().then(function () {
+              const md = pendingDeck;
+              pendingDeck = null;
+              if (md !== null) Diptych.render(md);
+            }, function (e) {
+              pendingDeck = null;
+              showError("Could not load the slide renderer.", e);
+              post({ type: "rendered" });
+            });
+            // No "rendered" yet: it comes with the slides (an off-screen copy waits for it before printing).
+            return;
           }
+          pendingDeck = null;
+          let node;
+          let extraRemote = 0;
+          if (deck) {
+            const slides = renderSlides(src);
+            node = slides.node;
+            extraRemote = slides.remote;
+          } else {
+            node = renderer.renderBody(src, { fragment: true });
+            if (typeof node === "string") { // no DOMPurify fragment support: parse once via template
+              const tpl = document.createElement("template");
+              tpl.innerHTML = node;
+              node = tpl.content;
+            }
+          }
+          setSlideMode(deck);
           rewriteDom(node);
-          remoteCount = countRemoteContent(node);
+          remoteCount = countRemoteContent(node) + (deck ? extraRemote + countRemoteStyles(node) : 0);
           if (remoteCount > 0 && remoteBlocked()) markBlockedImages(node);
           processMermaid(node); // cached diagrams are filled in now; the rest finish asynchronously
           // A selection inside the old content collapses onto #content when it is replaced; that is not the
@@ -2100,6 +2333,7 @@
           const inside = (n) => !!n && n !== content && content.contains(n);
           const hadPageSelection = !!(sel && sel.rangeCount && (inside(sel.anchorNode) || inside(sel.focusNode)));
           content.replaceChildren(node);
+          if (deck) updateMarpRuntime();
           if (hadPageSelection) sel.removeAllRanges();
           totalLines = countLines(src);
           lastMarkdown = markdown;
@@ -2121,6 +2355,7 @@
         remoteCount = 0;
       }
       post({ type: "remote-content", count: remoteCount });
+      try { reportSlideSize(); } catch (e) { console.error("Diptych: slide size failed", e); }
       post({ type: "rendered" });
     },
 
@@ -2154,10 +2389,18 @@
       printMode = true;
       finder.suspend(); // no find highlights on paper
       try { await rethemeMermaid(); } catch (e) { console.error("Diptych.preparePrint failed", e); }
+      if (slideMode) {
+        try { await setSlidePrintLayout(true); } catch (e) { console.error("Diptych.preparePrint: slide layout failed", e); }
+        try { await slideBackgroundsLoaded(8000); } catch (e) { /* print what there is */ }
+      }
       return true;
     },
     endPrint() {
       printMode = false;
+      if (document.documentElement.hasAttribute("data-slide-print")) {
+        setSlidePrintLayout(false);
+        layoutChanged();
+      }
       try { finder.resume(); } catch (e) { console.error("Diptych.endPrint: find resume failed", e); }
       try { rethemeMermaid(); } catch (e) { console.error("Diptych.endPrint failed", e); }
     },
@@ -2224,6 +2467,25 @@
       } catch (e) {
         console.error("Diptych.renderForExport failed", e);
         return '<div class="render-error"><strong>Could not render this document.</strong></div>';
+      }
+    },
+
+    /**
+     * Marp decks (issue #4): a Promise of {html, css} for a standalone deck (sanitised slides with original
+     * URLs, and Marp's CSS), or of null when `markdown` is not a deck (or Marp failed: the host then exports
+     * the document as usual).
+     */
+    async slideDeckForExport(markdown) {
+      try {
+        const src = String(markdown == null ? "" : markdown);
+        if (!isMarpDeck(src)) return null;
+        await loadMarp();
+        const out = slides().render(src);
+        const html = purify.sanitize(out.html, Object.assign({}, PURIFY_SLIDES_CFG, { RETURN_DOM_FRAGMENT: false }));
+        return { html: String(html), css: out.css };
+      } catch (e) {
+        console.error("Diptych.slideDeckForExport failed", e);
+        return null;
       }
     },
   };

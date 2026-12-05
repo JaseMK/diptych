@@ -28,4 +28,16 @@ enum ExportStyles {
         let sheets = ExportDocument.stylesheets(bundledStylesheets(), for: style, userCSS: StyleLibrary.userCSS(for: style))
         return ExportDocument(title: title, bodyHTML: bodyHTML, stylesheets: sheets, style: style).render()
     }
+
+    /// Marp's browser runtime (`vendor/marp/marp-browser.js`), inlined into exported decks (issue #4).
+    /// Empty when the file is missing: the deck still shows, without auto-scaling.
+    static func marpRuntime(root: URL? = Bundle.main.resourceURL?.appendingPathComponent("preview", isDirectory: true)) -> String {
+        guard let url = root?.appendingPathComponent("vendor/marp/marp-browser.js") else { return "" }
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+
+    /// The standalone HTML page for a Marp deck (issue #4).
+    static func slideDeckPage(title: String, slidesHTML: String, css: String, slideSize: SlideSize?) -> String {
+        SlideDeckExport(title: title, slidesHTML: slidesHTML, css: css, runtimeJS: marpRuntime(), slideSize: slideSize).render()
+    }
 }

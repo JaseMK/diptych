@@ -88,3 +88,19 @@
 }
 
 /* Page margins come from the native print setup (single source of truth); no @page margin here. */
+
+/* Marp slides (issue #4): one slide per page. The paper is the slide's size with no margins (set by the
+   app), so each slide fills its page; slide backgrounds and colours print as they are. */
+@media print {
+  html[data-slides] body > :not(#content) { display: none !important; }
+  html[data-slides] #content.dt-slides { padding: 0; min-height: 0; }
+  html[data-slides] #content.dt-slides > div.marpit > svg[data-marpit-svg] {
+    width: 100%;
+    height: auto;
+    margin: 0;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  html[data-slides] #content.dt-slides > div.marpit > svg[data-marpit-svg] ~ svg[data-marpit-svg] { break-before: page; page-break-before: always; }
+  html[data-slides] #content.dt-slides * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

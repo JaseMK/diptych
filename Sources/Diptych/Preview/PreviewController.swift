@@ -23,6 +23,9 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
     private(set) var documentURL: URL?
     /// The most recent Markdown handed to `render`/`renderNow` (used for export and print).
     private(set) var currentMarkdown: String?
+    /// The slide size when the document is a Marp deck (issue #4), as the page reported after its last
+    /// render; nil otherwise. PDF export and print use it as the paper size.
+    private(set) var slideSize: SlideSize?
 
     private let schemeHandler: DiptychSchemeHandler
     private let messageProxy: WeakScriptMessageHandler
@@ -158,6 +161,17 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         return result as? String ?? ""
     }
 
+    /// Marp decks (issue #4): the sanitised slides and Marp's CSS for a standalone deck, or nil when the
+    /// Markdown is not a deck (Diptych.slideDeckForExport). The page loads Marp first if it has to.
+    func exportSlideDeck(for markdown: String) async throws -> (html: String, css: String)? {
+        guard await waitUntilReady(timeout: .seconds(10)) else { throw CocoaError(.featureUnsupported) }
+        let result = try await webView.callAsyncJavaScript(
+            "return await Diptych.slideDeckForExport(md)", arguments: ["md": markdown], contentWorld: .page)
+        guard let dict = result as? [String: Any], let html = dict["html"] as? String, let css = dict["css"] as? String
+        else { return nil }
+        return (html, css)
+    }
+
     // MARK: - Rendering
 
     private func dispatchRender(_ markdown: String) {
@@ -225,6 +239,11 @@ final class PreviewController: NSObject, PreviewScrolling, WKNavigationDelegate,
         if let dict = body as? [String: Any], dict["type"] as? String == "selection" {
             mirroredSelection = nil   // the page drops the editor's mirror whenever it reports its own selection
             if hasFocus, let selection = SourceSelection(message: dict) { onSelectionReport?(selection) }
+            return
+        }
+        // The slide size after a render: a Marp deck, or not (issue #4).
+        if let message = SlideSizeMessage(body: body) {
+            slideSize = message.size
             return
         }
         // Remote content the page found after a render (PLAN.md §11.2).
