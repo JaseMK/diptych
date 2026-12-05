@@ -68,7 +68,7 @@ it; the same lock file gives the same bytes. The app build does not run it, and 
 | `marp.bundle.js` (3.7 MB, loaded lazily) | @marp-team/marp-core@4.4.0 with @marp-team/marpit@3.2.3, katex@0.16.22 (pinned by `overrides`, same as `vendor/katex/`), highlight.js@11.12.0, mathjax-full@3.2.2 and their dependencies | esbuild@0.28.2 IIFE bundle of `scripts/vendor-marp/entry.js` (global `MarpCore` = `{ Marp, browser }`); licence comments at the end of the file | `f701730671d38e6152850d696c139b4b4cdc5a88d4f54f81da70d9c2d0c749e8` |
 | `marp-browser.js` | @marp-team/marp-core@4.4.0 | `lib/browser.js`, unmodified (the browser runtime, for exported HTML decks) | `88b0ad6e992d26c5c8faa42265071ae268eeae8f5dd1fafb467e661b98066192` |
 
-Diptych renders slides with KaTeX (fonts from `vendor/katex/fonts/`) and native emoji. MathJax is in the
-bundle because marp-core imports it, but it is never used. The `@import` of web fonts in the `gaia` theme
-is removed before the CSS is applied, so nothing is fetched from the network.
-
+Slides keep Marp's defaults, including MathJax for maths (SVG output, no fonts or network needed), except
+where they would use the network: emoji are native instead of Twemoji images, decks with `math: katex`
+take their fonts from `vendor/katex/fonts/`, and the `@import` of web fonts in the `gaia` theme is removed
+before the CSS is applied.

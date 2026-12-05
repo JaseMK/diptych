@@ -321,8 +321,8 @@ body {
    hidden and the placeholder preview.js puts before it shows the alt text in a light dashed box. The
    text is generated content, so find, selection and copy never see it. */
 .dt-remote-image { display: none; }
-html[data-remote-blocked] .markdown-body img[data-dt-remote] { display: none; }
-html[data-remote-blocked] .markdown-body .dt-remote-image {
+html[data-remote-blocked] :is(.markdown-body, .dt-slides) img[data-dt-remote] { display: none; }
+html[data-remote-blocked] :is(.markdown-body, .dt-slides) .dt-remote-image {
   display: inline-block;
   max-width: 100%;
   box-sizing: border-box;
@@ -335,5 +335,25 @@ html[data-remote-blocked] .markdown-body .dt-remote-image {
   vertical-align: baseline;
   overflow-wrap: anywhere;
 }
-html[data-remote-blocked] .markdown-body .dt-remote-image::before { content: attr(data-alt); }
-html[data-remote-blocked] .markdown-body .dt-remote-image[data-alt=""]::before { content: "Remote image"; }
+html[data-remote-blocked] :is(.markdown-body, .dt-slides) .dt-remote-image::before { content: attr(data-alt); }
+html[data-remote-blocked] :is(.markdown-body, .dt-slides) .dt-remote-image[data-alt=""]::before { content: "Remote image"; }
+
+/* Marp slides (issue #4). In slide mode #content has .dt-slides instead of .markdown-body, so no Diptych
+   style, font, width or theme reaches the slides; Marp's own CSS (scoped to div.marpit) styles them.
+   The slides are stacked, scaled to the pane's width, on a neutral backdrop. */
+html[data-slides] body { background: #e9e9eb; }
+@media (prefers-color-scheme: dark) {
+  html[data-slides] body { background: #1c1c1e; }
+}
+#content.dt-slides {
+  box-sizing: border-box;
+  padding: 24px 24px 96px;
+  min-height: 100vh;
+}
+#content.dt-slides > div.marpit > svg[data-marpit-svg] {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 0 24px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
