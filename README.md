@@ -7,8 +7,19 @@ left, rendered preview on the right. No vaults, no workspaces: double-click a `.
 - Editor only, Split or Preview only, with synchronised scrolling.
 - GitHub-flavoured rendering, syntax colouring, light and dark mode.
 - Export as HTML or PDF, and Print.
+- Marp slide decks: a document whose front matter says `marp: true` is shown as slides.
 
-New in 1.5 (see [CHANGELOG.md](CHANGELOG.md)):
+Not yet released (see [CHANGELOG.md](CHANGELOG.md)):
+
+- **Marp slides.** A document whose front matter says `marp: true` is shown in the preview as a
+  [Marp](https://marp.app) deck: stacked slides, rendered as Marp CLI and the VS Code extension render them,
+  with Marp's directives, image syntax and its `default`, `gaia` and `uncover` themes. Remove the line and the
+  document is shown as before. Diptych's own Style and reading settings don't apply to slides. Scroll sync
+  and find work slide by slide. Export as HTML gives a standalone deck; Export as PDF and Print give one slide
+  per page. Everything works offline: emoji are the system's, and the web fonts of the `gaia` theme are not
+  loaded.
+
+New in 1.5:
 
 - **Files sidebar.** The left sidebar has two tabs: Outline (the headings, as before) and Files, a tree of the
   folders and Markdown files around the open document. Click a file to open it, or to bring it forward if it's
@@ -63,7 +74,8 @@ Not included: a Quick Look extension and a `diptych` command-line tool.
 - macOS 15 Sequoia or later, on Apple silicon or Intel. Release builds (`make release`, `make dist`) are
   universal; `make app` builds for this Mac only.
 - Swift 6 toolchain (Command Line Tools are enough; Xcode is not needed).
-- Node 16+ only if you want to run the JavaScript tests.
+- Node 16+ only if you want to run the JavaScript tests, or to rebuild the vendored Marp bundle
+  (`scripts/vendor-marp.sh`).
 
 ## Build, run, install
 
@@ -126,7 +138,7 @@ Sources/Diptych/     App shell, editor (AppKit), preview (WKWebView), export, sc
 Resources/preview/   HTML/CSS/JS renderer bundled into the app
 Tests/               Swift Testing tests (DiptychCoreTests) and JS tests (js)
 Fixtures/            Sample documents
-scripts/             build-app.sh, install.sh, make-icon.swift
+scripts/             build-app.sh, install.sh, make-icon.swift, vendor-marp.sh (+ vendor-marp/)
 PLAN.md              Design and development plan
 ```
 
@@ -136,5 +148,6 @@ They are saved as UTF-8 with the original line endings (LF, CRLF or CR) kept.
 ## Licence
 
 Diptych is released under the [MIT licence](LICENSE). The libraries bundled in its preview (markdown-it and
-its plugins, KaTeX, Mermaid, highlight.js, github-markdown-css and DOMPurify) have their own licences, listed
-in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Both files are copied into the app when it is built.
+its plugins, KaTeX, Mermaid, highlight.js, github-markdown-css, DOMPurify, and Marp with its dependencies)
+have their own licences, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Both files are copied
+into the app when it is built.

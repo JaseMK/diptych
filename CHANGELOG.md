@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Marp slides** ([#4](https://github.com/JaseMK/diptych/issues/4)). A document whose front matter says
+  `marp: true` is shown in the preview as a [Marp](https://marp.app) deck: stacked slides scaled to the pane,
+  rendered by marp-core as Marp CLI and the VS Code extension render them, with Marp's directives, image
+  syntax (backgrounds, split backgrounds, sizes) and its `default`, `gaia` and `uncover` themes. The switch is
+  live: remove `marp: true`, or set it to `false`, and the document is shown as before. The editor doesn't
+  change.
+- Diptych's own Style, font, width and theme settings don't apply to slides; Marp's theme does.
+- In Split view the preview follows the editor slide by slide, and the other way round. Find in the
+  preview searches the slides. Remote content blocking applies to slides too, including background images.
+- **Export as HTML** writes a standalone deck: Marp's CSS, the slides and Marp's small browser runtime, with
+  no Diptych style. **Export as PDF** and **Print** give one slide per page, at the slide's size (960 × 540 pt
+  for 16:9), with the theme's backgrounds and colours.
+
+### Notes
+
+- Slides work offline. Emoji are the system's own (not Twemoji images), maths is MathJax's SVG (KaTeX for
+  decks with `math: katex`), and the web fonts of the `gaia` theme are not loaded, so that theme uses fallback
+  fonts.
+- Marp is about 3.7 MB, loaded only when a deck is opened. It is the one vendored file that is built rather
+  than downloaded: `scripts/vendor-marp.sh` rebuilds it from pinned packages (see
+  `Resources/preview/VENDOR.md`).
+- Not included: presenter view and speaker notes, custom theme CSS files, navigation in the exported HTML,
+  and PPTX or image export. In the exported HTML of a `math: katex` deck, maths has no KaTeX fonts; MathJax
+  (the default) needs none.
+
 ## 1.5.1 (2026-12-02)
 
 - **Check for Updates…** in the Diptych menu asks GitHub whether a newer version has been released. If there
