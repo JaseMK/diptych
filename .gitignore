@@ -5,3 +5,5 @@ build/
 .DS_Store
 Fixtures/large.md
 .claude/
+scripts/vendor-marp/node_modules/
+

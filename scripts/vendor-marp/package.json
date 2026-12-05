@@ -1,0 +1,12 @@
+{
+  "private": true,
+  "description": "Build input for Resources/preview/vendor/marp/. Run scripts/vendor-marp.sh; see Resources/preview/VENDOR.md.",
+  "dependencies": {
+    "@marp-team/marp-core": "4.4.0",
+    "esbuild": "0.28.2"
+  },
+  "overrides": {
+    "katex": "0.16.22"
+  }
+}
+
