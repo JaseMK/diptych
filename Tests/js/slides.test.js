@@ -118,3 +118,21 @@ test("Marp's own HTML filter keeps scripts and event handlers out", () => {
   assert.doesNotMatch(out.html, /<script/);
   assert.doesNotMatch(out.html, /onerror/);
 });
+
+test("cssUrls finds every url() and @import value", () => {
+  const css = `a{background:url("img/a.png")} b{background:url(https://x.org/b.png)} @import 'local.css';`;
+  assert.deepEqual(plain(core.cssUrls(css)), ["img/a.png", "https://x.org/b.png", "local.css"]);
+  assert.deepEqual(plain(core.cssUrls("color: red")), []);
+});
+
+test("slide size comes from the slide's viewBox", () => {
+  assert.deepEqual(plain(core.slideSizeOf("0 0 1280 720")), { width: 1280, height: 720 });
+  assert.deepEqual(plain(core.slideSizeOf("0,0,960,720")), { width: 960, height: 720 });
+  assert.equal(core.slideSizeOf(""), null);
+  assert.equal(core.slideSizeOf("0 0 0 720"), null);
+  assert.equal(core.slideSizeOf(null), null);
+  const r = core.createSlideRenderer({ Marp: MarpCore.Marp, katexFontPath: "fonts/" });
+  const box = (md) => /viewBox="([^"]*)"/.exec(r.render(md).html)[1];
+  assert.deepEqual(plain(core.slideSizeOf(box("---\nmarp: true\n---\n# A\n"))), { width: 1280, height: 720 });
+  assert.deepEqual(plain(core.slideSizeOf(box("---\nmarp: true\nsize: 4:3\n---\n# A\n"))), { width: 960, height: 720 });
+});

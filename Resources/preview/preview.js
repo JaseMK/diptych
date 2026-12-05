@@ -624,17 +624,22 @@
     return count;
   }
 
-  /** The remote URLs in CSS text: url(...) values and @import strings (Marp backgrounds and deck styles). */
-  function cssRemoteUrls(css) {
-    if (typeof css !== "string" || css.indexOf("http") < 0) return [];
+  /** The URLs in CSS text: url(...) values and @import strings (Marp backgrounds and deck styles). */
+  function cssUrls(css) {
+    if (typeof css !== "string" || (css.indexOf("url(") < 0 && css.indexOf("@import") < 0)) return [];
     const out = [];
     const re = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s]*))\s*\)|@import\s+(?:"([^"]*)"|'([^']*)')/gi;
     let m;
     while ((m = re.exec(css))) {
       const u = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? "";
-      if (isRemoteUrl(u)) out.push(u);
+      if (u) out.push(u);
     }
     return out;
+  }
+
+  /** The remote (http/https) URLs in CSS text. */
+  function cssRemoteUrls(css) {
+    return cssUrls(css).filter(isRemoteUrl);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -651,6 +656,13 @@
   /** [start, end) source lines of each slide, from the start line of each slide and the line count. */
   function slideLineRanges(starts, totalLines) {
     return starts.map((s, i) => [s, i + 1 < starts.length ? starts[i + 1] : Math.max(s + 1, totalLines)]);
+  }
+
+  /** {width, height} of a slide from its <svg viewBox="0 0 W H"> (CSS pixels), or null. */
+  function slideSizeOf(viewBox) {
+    const p = String(viewBox == null ? "" : viewBox).trim().split(/[\s,]+/).map(Number);
+    if (p.length !== 4 || !(p[2] > 0) || !(p[3] > 0)) return null;
+    return { width: p[2], height: p[3] };
   }
 
   /**
@@ -1369,7 +1381,7 @@
   const core = { literalMask, sourceLines, offsetOfPoint, pointOfOffset, ownLineRanges, blockSourceText, alignTexts, renderedToSource, sourceToRendered, blockIndexOfOffset,
     monotonicIndices, findInSegments, createFinder, countLines, reportLine, rewriteSrcset, createRenderer, rewriteUrl, splitFrontMatter, parseFrontMatter, slugify, lineToOffset, offsetToLine,
     isRemoteUrl, srcsetUrls, remoteUrlsOf, countRemoteContent, isUserStyleFileName, styleInfo, createStyleSwitcher,
-    cssRemoteUrls, isMarpDeck, slideLineRanges, createSlideRenderer };
+    cssUrls, cssRemoteUrls, isMarpDeck, slideLineRanges, slideSizeOf, createSlideRenderer };
   if (typeof module === "object" && module && module.exports) module.exports = core;
   root.DiptychCore = core;
 
@@ -1837,10 +1849,14 @@
   }
 
   /** The deck as a sanitised fragment, with each slide's source lines. Marp must be loaded. */
-  function renderSlides(src) {
+  function slides() {
     if (!slideRenderer) slideRenderer = createSlideRenderer({ Marp: window.MarpCore.Marp, katexFontPath: SCRIPT_BASE + "vendor/katex/fonts/" });
     if (!purify) throw new Error("The sanitiser did not load.");
-    const out = slideRenderer.render(src);
+    return slideRenderer;
+  }
+
+  function renderSlides(src) {
+    const out = slides().render(src);
     if (!marpStyle) {
       marpStyle = document.createElement("style");
       marpStyle.id = "dt-marp-style";
@@ -1869,6 +1885,48 @@
     let count = 0;
     for (const el of root.querySelectorAll("[style]")) count += cssRemoteUrls(el.getAttribute("style")).length;
     return count;
+  }
+
+  /** Tell the host the slide size (null when not a deck): PDF and print use it as the paper size. */
+  function reportSlideSize() {
+    const svg = slideMode ? content.querySelector("svg[data-marpit-svg]") : null;
+    const size = svg ? slideSizeOf(svg.getAttribute("viewBox")) : null;
+    post(size ? { type: "slide-size", width: size.width, height: size.height } : { type: "slide-size" });
+  }
+
+
+  /**
+   * Printing a deck: lay the slides out on screen at the printed page's width, so Marp's WebKit polyfill,
+   * which scales each slide from its size on screen, computes the scale the page needs. The paper is the
+   * slide at 0.75 pt per CSS pixel, with no margins, and WebKit lays a printed page out at 1.25 CSS px per
+   * pt (its minimum shrink factor): a 1280 px slide prints 1200 px wide. Resolves once the polyfill has run.
+   */
+  function setSlidePrintLayout(on) {
+    const root = document.documentElement;
+    if (!on) {
+      root.removeAttribute("data-slide-print");
+      root.style.removeProperty("--dt-slide-print-width");
+      return Promise.resolve();
+    }
+    const svg = content.querySelector("svg[data-marpit-svg]");
+    const size = svg ? slideSizeOf(svg.getAttribute("viewBox")) : null;
+    if (!size) return Promise.resolve();
+    root.style.setProperty("--dt-slide-print-width", (size.width * 0.75 * 1.25) + "px");  
+    root.setAttribute("data-slide-print", "");
+    if (marpRuntime) marpRuntime.update();
+    const frames = new Promise(function (r) { requestAnimationFrame(function () { requestAnimationFrame(r); }); });
+    return Promise.race([frames, new Promise(function (r) { setTimeout(r, 300); })]);
+  }
+
+  /** Printing: wait (at most timeoutMs) for the slides' background images, which are CSS, not <img>. */
+  function slideBackgroundsLoaded(timeoutMs) {
+    const urls = new Set();
+    for (const el of content.querySelectorAll("[style]")) for (const u of cssUrls(el.getAttribute("style"))) urls.add(u);
+    if (urls.size === 0) return Promise.resolve(true);
+    const all = Promise.all(Array.from(urls, function (u) {
+      return new Promise(function (resolve) { const i = new Image(); i.onload = i.onerror = resolve; i.src = u; });
+    }));
+    return Promise.race([all, new Promise(function (r) { setTimeout(r, timeoutMs); })]);
   }
 
   // The style (PLAN.md 11.1): data-style on <html> and, for a user style, its <link>.
@@ -2246,8 +2304,7 @@
               showError("Could not load the slide renderer.", e);
               post({ type: "rendered" });
             });
-            post({ type: "remote-content", count: remoteCount });
-            post({ type: "rendered" });
+            // No "rendered" yet: it comes with the slides (an off-screen copy waits for it before printing).
             return;
           }
           pendingDeck = null;
@@ -2298,6 +2355,7 @@
         remoteCount = 0;
       }
       post({ type: "remote-content", count: remoteCount });
+      try { reportSlideSize(); } catch (e) { console.error("Diptych: slide size failed", e); }
       post({ type: "rendered" });
     },
 
@@ -2331,10 +2389,18 @@
       printMode = true;
       finder.suspend(); // no find highlights on paper
       try { await rethemeMermaid(); } catch (e) { console.error("Diptych.preparePrint failed", e); }
+      if (slideMode) {
+        try { await setSlidePrintLayout(true); } catch (e) { console.error("Diptych.preparePrint: slide layout failed", e); }
+        try { await slideBackgroundsLoaded(8000); } catch (e) { /* print what there is */ }
+      }
       return true;
     },
     endPrint() {
       printMode = false;
+      if (document.documentElement.hasAttribute("data-slide-print")) {
+        setSlidePrintLayout(false);
+        layoutChanged();
+      }
       try { finder.resume(); } catch (e) { console.error("Diptych.endPrint: find resume failed", e); }
       try { rethemeMermaid(); } catch (e) { console.error("Diptych.endPrint failed", e); }
     },
@@ -2401,6 +2467,25 @@
       } catch (e) {
         console.error("Diptych.renderForExport failed", e);
         return '<div class="render-error"><strong>Could not render this document.</strong></div>';
+      }
+    },
+
+    /**
+     * Marp decks (issue #4): a Promise of {html, css} for a standalone deck (sanitised slides with original
+     * URLs, and Marp's CSS), or of null when `markdown` is not a deck (or Marp failed: the host then exports
+     * the document as usual).
+     */
+    async slideDeckForExport(markdown) {
+      try {
+        const src = String(markdown == null ? "" : markdown);
+        if (!isMarpDeck(src)) return null;
+        await loadMarp();
+        const out = slides().render(src);
+        const html = purify.sanitize(out.html, Object.assign({}, PURIFY_SLIDES_CFG, { RETURN_DOM_FRAGMENT: false }));
+        return { html: String(html), css: out.css };
+      } catch (e) {
+        console.error("Diptych.slideDeckForExport failed", e);
+        return null;
       }
     },
   };

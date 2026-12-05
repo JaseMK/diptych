@@ -36,7 +36,7 @@ enum Exporter {
     static func print(preview: PreviewController, window: NSWindow?) {
         Task { @MainActor in
             do {
-                let info = makePrintInfo(saveTo: nil)
+                let info = makePrintInfo(saveTo: nil, slideSize: preview.slideSize)
                 _ = try await runPrintOperation(preview: preview, info: info, showsPanel: true, window: window)
             } catch {
                 report(error, action: "print", window: window)
@@ -48,8 +48,15 @@ enum Exporter {
 
     /// Builds the standalone page and writes it atomically.
     static func writeHTML(markdown: String, preview: PreviewController, documentURL: URL?, to url: URL) async throws {
-        let body = try await preview.exportBodyHTML(for: markdown)
-        let html = ExportStyles.standalonePage(title: displayName(for: documentURL), bodyHTML: body)
+        let html: String
+        if let deck = try await preview.exportSlideDeck(for: markdown) {
+            // A Marp deck (issue #4): Marp's CSS and runtime, no Diptych style.
+            html = ExportStyles.slideDeckPage(title: displayName(for: documentURL), slidesHTML: deck.html,
+                                              css: deck.css, slideSize: preview.slideSize)
+        } else {
+            let body = try await preview.exportBodyHTML(for: markdown)
+            html = ExportStyles.standalonePage(title: displayName(for: documentURL), bodyHTML: body)
+        }
         try Data(html.utf8).write(to: url, options: .atomic)
     }
 
@@ -57,7 +64,7 @@ enum Exporter {
 
     /// Writes a paginated PDF (A4 or Letter by region, 18 mm margins) without showing any panel.
     static func writePDF(preview: PreviewController, documentURL: URL?, to url: URL, window: NSWindow?) async throws {
-        let info = makePrintInfo(saveTo: url)
+        let info = makePrintInfo(saveTo: url, slideSize: preview.slideSize)
         let ok = try await runPrintOperation(preview: preview, info: info, showsPanel: false, window: window)
         if !ok { throw ExportError.printFailed }
     }
@@ -109,7 +116,8 @@ enum Exporter {
     }
 
     /// Print settings shared by PDF export and the print panel: paper by region, 18 mm margins.
-    private static func makePrintInfo(saveTo url: URL?) -> NSPrintInfo {
+    /// A Marp deck (issue #4) prints one slide per page instead: the paper is the slide, with no margins.
+    private static func makePrintInfo(saveTo url: URL?, slideSize: SlideSize? = nil) -> NSPrintInfo {
         let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
         let paper = PaperSize.forRegion(Locale.current.region?.identifier)
         info.paperSize = NSSize(width: paper.width, height: paper.height)
@@ -121,6 +129,15 @@ enum Exporter {
         info.isHorizontallyCentered = false
         info.isVerticallyCentered = false
         info.scalingFactor = 1
+        if let slideSize {
+            let page = slideSize.pageSize
+            info.orientation = page.width > page.height ? .landscape : .portrait
+            info.paperSize = NSSize(width: page.width, height: page.height)   // after the orientation, which may swap it
+            info.topMargin = 0
+            info.bottomMargin = 0
+            info.leftMargin = 0
+            info.rightMargin = 0
+        }
         if let url {
             info.jobDisposition = .save
             info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url

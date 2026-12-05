@@ -357,3 +357,6 @@ html[data-slides] body { background: #e9e9eb; }
   margin: 0 0 24px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
+/* While a deck prints, its slides are laid out at the page's width on screen too (Diptych.preparePrint). */
+html[data-slide-print] #content.dt-slides { padding: 0; }
+html[data-slide-print] #content.dt-slides > div.marpit > svg[data-marpit-svg] { width: var(--dt-slide-print-width); }
